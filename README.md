@@ -1,10 +1,19 @@
 # pi-ticker
 
+Schedule a prompt and wake up your agent to fulfill an action.
+
+## Why
+
+If an agent acts as an orchestrator, it should look at its worker agents from time to time. In my case
+that is another Pi session on another computer, running in a tmux session. Still, I want to be able to
+talk to it at any time, and it should not busy-wait all the time. That is why this plugin exists: it is
+like an alarm that reminds agents to do something.
+
+## What it does and how it works
+
 A [Pi Roam](https://pi.dev) plugin that gives a session's agent scheduled prompts. A ticker belongs to a
 session: the agent parks on a tool call until the ticker's next run, does the prompt in its own session,
 and parks again.
-
-## What it does
 
 - A ticker is a thing of the kind `ticker.tick`: a prompt, either an interval or a one-shot time, and an
   on/off switch. It lives where it was made: in a session, a project, or Global.
