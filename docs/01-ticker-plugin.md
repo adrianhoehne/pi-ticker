@@ -329,3 +329,38 @@ Each stage builds on the one before it.
 ## Open questions
 
 None for Stufe 1.
+
+## Findings while building (Stufe 1)
+
+**Blocker: a third-party plugin cannot send an input to a session.** The public server API is
+`@earendil-works/pi-roam/v1` and `@earendil-works/pi-roam/v1/server` (`KINDS.server.hostPackages`
+in Pi Roam 1.12). `SessionControl` lives in `@earendil-works/pi-roam/v1/sessions`, a built-in
+plugin contract. The plugin build refuses that import for a plugin outside Pi Roam's own
+repository ("outside the plugin's root"). `/v1` and `/v1/server` do not re-export
+`SessionControl`, and no other public contract places an input in front of a session's agent.
+
+What this blocks: the server clock's send (`fireJob`). What works and is tested: the kind
+(`ticker.tick`), the store, the schedule rules, the clock logic with injected time and send, the
+agent tools (`make`, `show`, `update`, `set_enabled`, `run_now`; deletion is the built-in `remove`
+tool's) and the pane.
+
+Options:
+
+1. **Self-waking ticker in its own session (public API only).** The ticker lives in a session. Its
+   agent calls a plugin tool whose gate parks the call until the ticker's `nextRun`
+   (`{ sleep: { signals, until } }`). The worker stays up until the deadline. The tool returns when
+   due, the agent does the tick's work in that session and parks again. Limits: one worker process
+   per ticker session for the whole wait; the tick wakes its own session, not another one; waking
+   another session needs the built-in agent-to-agent message from that agent.
+2. **Extend the public API.** Ask Pi Roam for a public input contract (`SessionControl` in
+   `/v1/server`, or `/v1/sessions` published to third-party server facets). The design as written
+   then works unchanged.
+3. **Install the plugin as a built-in** in a Pi Roam checkout (`apps/roam/plugins/ticker`), where
+   `/v1/sessions` is importable. That ties it to a checkout instead of a folder source.
+
+## Findings while building (Stufe 1)
+
+**Blocker: a third-party plugin cannot send an input to a session.** The public server API is
+`@earendil-works/pi-roam/v1` and `@earendil-works/pi-roam/v1/server` (`KINDS.server.hostPackages`
+in Pi Roam 1.12). `SessionControl` lives in `@earendil-works/pi-roam/v1/sessions`, a built-in
+plugin contract; the plugin build refuses the import for a plugin outside Pi Roams
