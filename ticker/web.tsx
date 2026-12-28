@@ -1,5 +1,5 @@
 import { Button, Stack } from "@earendil-works/elanor-react";
-import { defineFacet, type EpochMs, Translations } from "@earendil-works/pi-roam/v1";
+import { agentTool, defineFacet, type EpochMs, Translations } from "@earendil-works/pi-roam/v1";
 import {
 	ErrorLine,
 	InputRow,
@@ -14,6 +14,7 @@ import {
 	useMessages,
 	ValueRow,
 } from "@earendil-works/pi-roam/v1/web";
+import { toolCard } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
 import { type TickInput, TickKind, type TickRow, TickView } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -27,6 +28,12 @@ export default defineFacet((_host, self) => {
 			{ id: TickView, title: messages.message("viewTitle"), area: "main", component: TickPane, read: ["tick"] },
 		],
 		make: { component: TickMake },
+	});
+	toolCard(self, agentTool(TickKind.name, "wait"), {
+		describe: () => ({ kind: "tool", verb: messages.message("cardWaited") }),
+		running: () => ({ kind: "tool", verb: messages.message("cardWaiting") }),
+		summary: (count, place) => ({ message: messages.message("cardWaitedTimes", count, place), count }),
+		input: () => null,
 	});
 	self.contribute(Translations, messages.translations);
 });

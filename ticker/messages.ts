@@ -25,6 +25,12 @@ export const messages = tickerPlugin.messages({
 		makeMissingPrompt: "Give a prompt.",
 		makeBadInterval: "Give whole minutes, 1 to 43200.",
 		makeBadAt: "Give a valid time: YYYY-MM-DD HH:MM.",
+		cardWaited: "Waited for ticker",
+		cardWaiting: "Waiting for ticker",
+		cardWaitedTimes: (count: number, place: "first" | "later") =>
+			count === 1
+				? `${place === "first" ? "Waited" : "waited"} for ticker`
+				: `${place === "first" ? "Waited" : "waited"} for ticker ${count} times`,
 	},
 	de: {
 		kindTitle: "Ticker",
@@ -50,5 +56,11 @@ export const messages = tickerPlugin.messages({
 		makeMissingPrompt: "Gib einen Prompt an.",
 		makeBadInterval: "Gib ganze Minuten an, 1 bis 43200.",
 		makeBadAt: "Gib eine gültige Zeit an: JJJJ-MM-TT HH:MM.",
+		cardWaited: "Auf Ticker gewartet",
+		cardWaiting: "Wartet auf Ticker",
+		cardWaitedTimes: (count: number, place: "first" | "later") =>
+			count === 1
+				? `${place === "first" ? "Auf Ticker" : "auf Ticker"} gewartet`
+				: `${place === "first" ? "Auf Ticker" : "auf Ticker"} ${count}× gewartet`,
 	},
 });

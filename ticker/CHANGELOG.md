@@ -2,6 +2,8 @@
 
 ### Added
 
+- A tool card for `ticker__tick__wait`: its line in a script's calls says "Waited for ticker" / "Waiting
+  for ticker" with its own icon, and the run's summary counts it, instead of the generic card words.
 - `ticker/docs/writing-ticker-prompts.md`: a guide for writing ticker prompts the agent follows run
   after run (numbered every-run steps, unconditional trace, time rules, timeouts, report triggers,
   off-limits list, the silent-wait failure). Agents read it as `ticker:writing-ticker-prompts`.
