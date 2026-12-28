@@ -1,5 +1,11 @@
 ## [0.2.2]
 
+### Added
+
+- `ticker/docs/writing-ticker-prompts.md`: a guide for writing ticker prompts the agent follows run
+  after run (numbered every-run steps, unconditional trace, time rules, timeouts, report triggers,
+  off-limits list, the silent-wait failure). Agents read it as `ticker:writing-ticker-prompts`.
+
 ### Changed
 
 - Pre-release, nobody else uses it: kind, store contract and table are a single version 1 again. No

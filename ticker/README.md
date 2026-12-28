@@ -4,7 +4,9 @@ Scheduled prompts for a Pi Roam session's own agent. The ticker is a thing (`tic
 the agent parks on `ticker__tick__wait` until the next run, does the prompt, and waits again.
 
 The full documentation — install, use, agent tools, limits, development — is in the
-[repository README](../README.md).
+[repository README](../README.md). How to write prompts an agent actually follows is in
+[docs/writing-ticker-prompts.md](docs/writing-ticker-prompts.md) (agents read it as
+`ticker:writing-ticker-prompts`).
 
 ## Develop
 

@@ -53,6 +53,10 @@ apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.2.2`.
 - **Delete:** the usual thing management (row menu, the session's Things list, Settings → Manage →
   Delete), or the built-in `remove` tool.
 
+How to write a prompt that the agent actually follows, run after run, is in
+[ticker/docs/writing-ticker-prompts.md](ticker/docs/writing-ticker-prompts.md) (agents read it as
+`ticker:writing-ticker-prompts` with the docs tools).
+
 ## Agent tools
 
 Behind code mode, in the namespace `ticker__tick`:
