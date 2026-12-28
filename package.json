@@ -1,6 +1,6 @@
 {
 	"name": "ticker",
-	"version": "0.2.1",
+	"version": "0.2.2",
 	"description": "Generic tickers: wake a session agent on a schedule with a prompt.",
 	"keywords": [
 		"pi-roam-plugin"

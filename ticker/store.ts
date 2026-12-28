@@ -3,8 +3,6 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
-	evolve,
-	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -19,13 +17,12 @@ import {
 	type Tx,
 } from "@earendil-works/pi-roam/v1";
 import {
-	ClaimResult,
-	type ClaimResult as ClaimResultType,
+	type ClaimResult,
+	ClaimResult as ClaimResultSchema,
 	MAX_EVERY_MS,
 	MIN_EVERY_MS,
 	PROMPT_MAX,
 	TickRow,
-	TickRowV1,
 } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tickerPlugin } from "./plugin.ts";
@@ -33,14 +30,13 @@ import { tickerPlugin } from "./plugin.ts";
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
 
-const TickJobRow = obj({ thing: ThingId, tick: TickRowV1 });
+const TickJobRow = obj({ thing: ThingId, tick: TickRow });
 
-const TickerStoreV1 = tickerPlugin.local("store", {
+export const TickerStore = tickerPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
 		rows: queries(TickJobRow, { one: obj({ thing: ThingId }), all: obj({}) }),
-
 		schedule: method(
 			obj({
 				thing: ThingId,
@@ -51,27 +47,14 @@ const TickerStoreV1 = tickerPlugin.local("store", {
 			}),
 			TickRow,
 		),
-
 		patch: method(obj({ thing: ThingId, prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRow),
-
 		setEnabled: method(obj({ thing: ThingId, on: bool() }), TickRow),
-
-		fire: method(obj({ thing: ThingId }), TickRow),
-
+		claim: method(obj({ thing: ThingId, slot: EpochMs, by: str() }), ClaimResultSchema),
 		drop: method(obj({ thing: ThingId })),
 	},
 });
 
-export const TickerStore = evolve(TickerStoreV1, (e) =>
-	e
-		.result("schedule", TickRow)
-		.result("patch", TickRow)
-		.result("setEnabled", TickRow)
-		.removeMethod("fire")
-		.addMethod("claim", obj({ thing: ThingId, slot: EpochMs, by: str() }), ClaimResult),
-);
-
-const JobsV1 = tickerPlugin.table("jobs", {
+const Jobs = tickerPlugin.table("jobs", {
 	version: 1,
 	columns: {
 		thing: ThingId,
@@ -82,13 +65,12 @@ const JobsV1 = tickerPlugin.table("jobs", {
 		nextRun: opt(EpochMs),
 		lastRun: opt(EpochMs),
 		lastStatus: str(),
-		lastError: opt(str()),
 		runCount: int(),
+		lastSlot: opt(EpochMs),
+		lastClaim: opt(str()),
 	},
 	key: ["thing"],
 });
-
-const Jobs = evolveTable(JobsV1, (t) => t.add("lastSlot", opt(EpochMs)).add("lastClaim", opt(str())).drop("lastError"));
 
 type JobColumns = {
 	thing: ThingId;
@@ -104,17 +86,8 @@ type JobColumns = {
 	lastClaim?: string;
 };
 
-export function narrowTick(row: TickRowV1): TickRow {
-	return {
-		prompt: row.prompt,
-		...(row.everyMs === undefined ? {} : { everyMs: row.everyMs }),
-		...(row.at === undefined ? {} : { at: row.at }),
-		enabled: row.enabled,
-		...(row.nextRun === undefined ? {} : { nextRun: row.nextRun }),
-		...(row.lastRun === undefined ? {} : { lastRun: row.lastRun }),
-		lastStatus: row.lastStatus === "fired" ? "fired" : "idle",
-		runCount: row.runCount,
-	};
+function statusOf(text: string): TickRow["lastStatus"] {
+	return text === "fired" ? "fired" : "idle";
 }
 
 function tickOf(row: JobColumns): TickRow {
@@ -164,7 +137,6 @@ export function atPast() {
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(TickerStore, (_params, self) => {
 		const jobs = self.table(Jobs);
-
 		const rowIn = async (tx: Tx, thing: ThingId): Promise<JobColumns> => {
 			const row = await tx.get(jobs, { thing });
 			if (row === undefined) throw invalid("args", `ticker: no ticker ${thing}`);
@@ -180,7 +152,6 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{ map: (row) => ({ thing: row.thing, tick: tickOf(row) }) },
 				{
 					one: ({ thing }: { thing: ThingId }) => query(Jobs).where((row) => eq(row.thing, thing)),
-
 					all: (_args: Record<never, never>) => query(Jobs),
 				},
 			),
@@ -250,7 +221,7 @@ export function decideClaim(
 	slot: EpochMs,
 	by: string,
 	now: EpochMs,
-): { fired: boolean; why: ClaimResultType["why"]; next: ClaimState } {
+): { fired: boolean; why: ClaimResult["why"]; next: ClaimState } {
 	if (state.lastSlot === slot) {
 		const mine = state.lastClaim === by;
 		return { fired: mine, why: mine ? "replay" : "taken", next: state };
@@ -271,10 +242,6 @@ export function decideClaim(
 		enabled: interval ? state.enabled : false,
 	};
 	return { fired: true, why: "fired", next };
-}
-
-function statusOf(text: string): TickRow["lastStatus"] {
-	return text === "fired" ? "fired" : "idle";
 }
 
 function stateOf(row: JobColumns): ClaimState {

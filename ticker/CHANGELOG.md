@@ -1,3 +1,11 @@
+## [0.2.2]
+
+### Changed
+
+- Pre-release, nobody else uses it: kind, store contract and table are a single version 1 again. No
+  version history, no `evolve`/`evolveTable`, no migration. Existing local plugin data is reset (the
+  store table and the old ticker thing go).
+
 ## [0.2.1]
 
 ### Fixed

@@ -38,7 +38,7 @@ pi-roam apply                                            # or Apply on the Plugi
 ```
 
 `pi-roam plugin install` also takes `npm:<package>` and a local folder. No restart is needed, only an
-apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.2.1`.
+apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.2.2`.
 
 ## Use
 
@@ -128,7 +128,7 @@ fails when one of the seven expected files is missing from `lcov.info`.
 
 ## Status
 
-Version 0.2.1, experimental. The spec is in [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md).
+Version 0.2.2, experimental. The spec is in [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md).
 
 ## License
 

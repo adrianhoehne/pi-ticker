@@ -1,6 +1,6 @@
 ---
 status: active
-description: The Pi Roam ticker plugin as built (0.2.1): a ticker thing in a session, a wait tool that parks the agent until the ticker's next run, its guarded slot claim, its store, pane and make form.
+description: The Pi Roam ticker plugin as built (0.2.2): a ticker thing in a session, a wait tool that parks the agent until the ticker's next run, its guarded slot claim, its store, pane and make form.
 ---
 
 # 01 — Ticker plugin
@@ -10,7 +10,7 @@ session. The agent parks on a tool call until the ticker's next run, claims that
 its own session, and parks again. The plugin is generic: nothing in it names a project, a host or a
 command.
 
-## Scope (0.2.1)
+## Scope (0.2.2)
 
 In:
 
@@ -29,7 +29,7 @@ transcript entry of its own, waking another session, project or Global tickers.
 | Name | Value |
 | --- | --- |
 | Plugin | `ticker` (kind `ticker.tick`, view `ticker.ticker`) |
-| Store | `ticker.store` (contract v2), table `jobs` (v2) |
+| Store | `ticker.store` (v1), table `jobs` (v1) |
 | Tools | `ticker__tick__make`, `__show`, `__update`, `__set_enabled`, `__wait` |
 | Files | `ticker/` (plugin), `ticker/test/`, `scripts/coverage-check.mjs`, `.github/workflows/ci.yml` |
 
@@ -39,7 +39,7 @@ cannot import built-in contracts in its own tests ("outside the plugin's root",
 [earendil-works/pi#13753](https://github.com/earendil-works/pi/issues/13753)); the layout avoids that
 until the fix ships.
 
-## Kind `ticker.tick` (version 2)
+## Kind `ticker.tick` (version 1)
 
 A content kind made in a session (`make: { atLeast: editor }`). State is one value per thing (`{ tick:
 TickRow }`), derived from the store row with `liveQuery` and `derive`.
@@ -63,9 +63,8 @@ Methods:
 The schedule is checked whether the ticker is on or off: a make or update with neither interval nor time,
 with both, or with a past one-shot is refused in every case.
 
-The version-1 base keeps the row exactly as 0.1.0 shipped it (`TickRowV1`: `failed` and `lastError`
-declared); version 2 changes `state` and the two results to `TickRow`. The table's v2 step also maps a
-`lastStatus` of `"failed"` to `"idle"` (no code path wrote it).
+The plugin is pre-release and has a single version 1 for its kind, store contract and table. There is
+no version history and no migration.
 
 ### Claiming a slot
 
@@ -82,18 +81,11 @@ declared); version 2 changes `state` and the two results to `TickRow`. The table
 
 One slot fires once. A refusal writes nothing.
 
-## Store (contract v2, table v2)
+## Store (contract v1, table v1)
 
-`ticker.store`: `rows.one({ thing })`, `rows.all()`, `schedule`, `patch`, `setEnabled`, `claim`, `drop`. Its
-version-1 base declares the 0.1.0 row (`TickRowV1`) and v2 narrows the three results to `TickRow`; `rows` keeps the
-v1 row schema (a superset of what the store answers).
-Table `jobs` v2: `thing` (key), `prompt`, `everyMs?`, `at?`, `enabled`, `nextRun?`, `lastRun?`,
+`ticker.store`: `rows.one({ thing })`, `rows.all()`, `schedule`, `patch`, `setEnabled`, `claim`, `drop`.
+Table `jobs`: `thing` (key), `prompt`, `everyMs?`, `at?`, `enabled`, `nextRun?`, `lastRun?`,
 `lastStatus`, `runCount`, `lastSlot?`, `lastClaim?`.
-
-`lastError` was dropped in v2 (no code path wrote it). The table is `evolveTable(JobsV1, …)`: v1 stays
-the history's base and an old store migrates when the object activates. The store contract is
-`evolve(TickerStoreV1, …)` (`fire` removed, `claim` added); the kind is
-`TickKindV1.evolve(… .state("tick", TickRow).result("update", TickRow).result("setEnabled", TickRow).removeMethod("tickFire").addMethod("claim", …).changeTick("write", …))`.
 
 `deleted` drops the row. It runs right after the remove commits; `drop` is safe to repeat.
 
@@ -200,5 +192,5 @@ or on an expected file missing from lcov.
 - `SessionControl` (`/v1/sessions`) is not available to third-party facets; the design was changed from
   a server clock sending into a target session to the parked `wait` in the ticker's own session.
 - The harness docs the code follows: `thingTools`, `getThingWith(..., "write", ctx)`, `scope: "main"`,
-  Durable's `ToolPark` with `checkpoint`, `api.now()`, `api.checkpoint`, `replay: "safe"`, `evolve` and
-  `evolveTable` (docs/data.md), `agentKind` for listing.
+  Durable's `ToolPark` with `checkpoint`, `api.now()`, `api.checkpoint`, `replay: "safe"`, `agentKind`
+  for listing.
