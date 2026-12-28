@@ -145,7 +145,7 @@ function update() {
 /** `ticker__tick__set_enabled`: switches the ticker on or off. */
 function setEnabled() {
 	return defineTool({
-		name: "set_enabled",
+		name: "set-enabled",
 		description:
 			`Switches a ticker on or off (${TICK_FROM}). Turning it on restarts its schedule (an interval from now, ` +
 			"a one-shot at its time, refused once that passed). Answers the new row.",
