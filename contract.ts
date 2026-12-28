@@ -62,6 +62,8 @@ export const TickInput = obj({
 	at: opt(EpochMs),
 	enabled: opt(bool()),
 });
+/** What a make hands over (see `TickInput`). */
+export type TickInput = Static<typeof TickInput>;
 
 /** A ticker: a prompt this session's agent gets on a schedule. */
 export const TickKind = tickerPlugin.thing("tick", {

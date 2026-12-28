@@ -26,6 +26,10 @@ export const messages = tickerPlugin.messages({
 		scheduleBoth: "Give either an interval or a one-shot time, not both.",
 		scheduleNone: "Give an interval or a one-shot time.",
 		atPast: "The one-shot time is in the past.",
+		makeEvery: "Every (minutes)",
+		makeAt: "One-shot time (YYYY-MM-DD HH:MM, local)",
+		makeMissingPrompt: "Give a prompt.",
+		makeBadInterval: "Give whole minutes, 1 to 43200.",
 	},
 	de: {
 		kindTitle: "Ticker",
@@ -50,5 +54,9 @@ export const messages = tickerPlugin.messages({
 		scheduleBoth: "Gib entweder ein Intervall oder eine Einmal-Zeit an, nicht beides.",
 		scheduleNone: "Gib ein Intervall oder eine Einmal-Zeit an.",
 		atPast: "Die Einmal-Zeit liegt in der Vergangenheit.",
+		makeEvery: "Alle (Minuten)",
+		makeAt: "Einmal-Zeit (JJJJ-MM-TT HH:MM, lokal)",
+		makeMissingPrompt: "Gib einen Prompt an.",
+		makeBadInterval: "Gib ganze Minuten an, 1 bis 43200.",
 	},
 });
