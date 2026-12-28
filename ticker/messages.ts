@@ -1,5 +1,3 @@
-// The ticker plugin's texts people read.
-
 import { tickerPlugin } from "./plugin.ts";
 
 export const messages = tickerPlugin.messages({

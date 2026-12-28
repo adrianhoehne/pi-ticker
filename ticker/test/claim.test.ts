@@ -1,5 +1,3 @@
-// What claiming one slot decides, without a server: a due slot fires once, a replay of the same call gets its tick
-// again without a second run, another caller gets none; an off, early or stale ticker fires nothing.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";
@@ -9,7 +7,6 @@ const NOW = 2_000_000 as EpochMs;
 const DUE = NOW as EpochMs;
 const MINUTE = 60_000;
 
-/** A ticker whose next run is due at `nextRun`. */
 function due(over: Partial<ClaimState> = {}): ClaimState {
 	return {
 		prompt: "check",

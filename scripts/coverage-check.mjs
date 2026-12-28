@@ -1,6 +1,3 @@
-// Reads coverage/lcov.info and fails when a file is below the thresholds or a file that must be covered is missing.
-// Usage: node scripts/coverage-check.mjs [coverage/lcov.info]
-// Thresholds come from the environment: MIN_LINES (default 100), MIN_BRANCHES (0), MIN_FUNCTIONS (0).
 import { readFileSync } from "node:fs";
 
 const file = process.argv[2] ?? "coverage/lcov.info";
@@ -8,7 +5,6 @@ const minLines = Number(process.env.MIN_LINES ?? 100);
 const minBranches = Number(process.env.MIN_BRANCHES ?? 0);
 const minFunctions = Number(process.env.MIN_FUNCTIONS ?? 0);
 
-// The files the Node test process loads and must report. Not here: worker.ts (esbuild bundle) and web.tsx (Chromium).
 const EXPECTED = [
 	"ticker/contract.ts",
 	"ticker/messages.ts",

@@ -1,5 +1,3 @@
-// The ticker on the page: the kind's title and icon, its one view (config and status in local time, edited with
-// Write), its make form and its texts.
 import { Button, Stack } from "@earendil-works/elanor-react";
 import { defineFacet, type EpochMs, Translations } from "@earendil-works/pi-roam/v1";
 import {
@@ -33,7 +31,6 @@ export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
 });
 
-/** A clock mark of the page's own (the icon set leaves the ticker without one). */
 function ClockIcon() {
 	return (
 		<svg aria-hidden="true" fill="none" height="16" viewBox="0 0 16 16" width="16">
@@ -43,16 +40,12 @@ function ClockIcon() {
 	);
 }
 
-/**
- * The "+ New" form: a prompt and either an interval in whole minutes or a one-shot time in local time. Without a form
- * the sheet sends an empty input and the kind's required prompt is refused.
- */
 export function TickMake({ onState, prefill }: MakeProps<TickInput>) {
 	const { t } = useMessages(messages);
 	const [prompt, setPrompt] = useState(prefill?.prompt ?? "");
 	const [every, setEvery] = useState(prefill?.everyMs === undefined ? "" : minutesOf(prefill.everyMs));
 	const [at, setAt] = useState(prefill?.at === undefined ? "" : formatLocal(prefill.at));
-	const state = (): MakeState<TickInput> => {
+	useMakeState(onState, (): MakeState<TickInput> => {
 		if (prompt.trim() === "") return { kind: "missing", line: t("makeMissingPrompt") };
 		const hasEvery = every.trim() !== "";
 		const hasAt = at.trim() !== "";
@@ -66,9 +59,7 @@ export function TickMake({ onState, prefill }: MakeProps<TickInput>) {
 		if (atMs === undefined) return { kind: "missing", line: t("makeBadAt") };
 		if (atMs <= Date.now()) return { kind: "missing", line: t("atPast") };
 		return { kind: "ready", input: { prompt: prompt.trim(), at: atMs as EpochMs } };
-	};
-	// biome-ignore lint/correctness/useExhaustiveDependencies: `state` reads only these fields and `t`.
-	useMakeState(onState, state, [prompt, every, at, t]);
+	}, [prompt, every, at, t]);
 	return (
 		<RowList>
 			<InputRow data={{ "data-tick-make-prompt": "" }} label={t("prompt")} onChange={setPrompt} value={prompt} />
@@ -78,11 +69,10 @@ export function TickMake({ onState, prefill }: MakeProps<TickInput>) {
 	);
 }
 
-/** A ticker: its status for a reader; the switch, the prompt, the schedule and Save for a writer. */
 function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 	const row = held.data.tick;
 	const write = held.can.write;
-	// One action per control: the switch and Save fail, pend and report apart.
+
 	const toggle = useAction(held);
 	const save = useAction(held);
 	const { t } = useMessages(messages);
@@ -175,7 +165,6 @@ function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 	);
 }
 
-/** A ticker's last status in the reader's language. */
 function statusText(status: TickRow["lastStatus"], t: (key: "statusIdle" | "statusFired") => string): string {
 	return status === "fired" ? t("statusFired") : t("statusIdle");
 }

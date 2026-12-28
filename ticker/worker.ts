@@ -1,8 +1,3 @@
-// The ticker kind on a session's worker: an acting kind (nothing is held for it), its tools in its kind's code-mode
-// namespace `ticker__tick`: `make`, `show`, `update`, `set_enabled` and `wait`. `wait` parks the call until the
-// ticker's next run; when it returns `due: true` the agent does the ticker's prompt in this session. Deleting a ticker
-// is the built-in `remove` tool's (a thing living at a place). The prompt section tells the agent to park again at the
-// end of its turn.
 import {
 	agentKind,
 	agentTool,
@@ -31,16 +26,13 @@ import { MAX_EVERY_MS, MIN_EVERY_MS, PROMPT_MAX, TickId, TickKind, TickRow } fro
 import { tickerPlugin } from "./plugin.ts";
 import { waitStep } from "./wait-step.ts";
 
-/** Where a ticker's id comes from, as the tools' descriptions say it. */
 const TICK_FROM = `\`tick\` from ${agentTool(Workspace.name, "things")} (\`kind: "${agentKind(TickKind.name)}"\`) or a make's answer`;
 
-/** The wait tool's installed name: the prompt section goes only where the tool is offered (the main conversation). */
 const WAIT_TOOL = agentTool(TickKind.name, "wait");
 
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
 
-/** What the agent reads about waiting, where it may call the tool. */
 const GUIDE =
 	"A ticker wakes this session's agent: a prompt it waits for on a schedule. To wait for one, call " +
 	"`ticker__tick__wait({ tick })` at the end of your turn, for each ticker of this session that is on (list them " +
@@ -54,8 +46,7 @@ export default defineFacet((_host, self) => {
 		instructions: `A ticker has \`prompt\`, either \`everyMs\` or \`at\`, and \`enabled\`. Call \`wait\` at the end of your turn for every ticker of this session that is on: it parks until the ticker's next run and keeps the worker up; with \`due: true\` do the \`prompt\`, then wait again. \`due: false\` means the ticker is off or another call took the slot.`,
 		tools: ({ here }) => [make(here), show(), update(), setEnabled(), wait()],
 	});
-	// Only where `wait` is offered: in a subagent's conversation the tool is not (scope "main"), and advice to call
-	// it would send the subagent into a refusal.
+
 	self.contribute(HarnessPlugins, [
 		{
 			name: tickerPlugin.id("guide"),
@@ -69,7 +60,6 @@ export default defineFacet((_host, self) => {
 	]);
 });
 
-/** `ticker__tick__make`: a ticker in this session. */
 function make(here: SessionObjects["here"]) {
 	return defineTool({
 		name: "make",
@@ -109,7 +99,6 @@ function make(here: SessionObjects["here"]) {
 	});
 }
 
-/** `ticker__tick__show`: a ticker's row, config and status. */
 function show() {
 	return defineTool({
 		name: "show",
@@ -127,7 +116,6 @@ function show() {
 	});
 }
 
-/** `ticker__tick__update`: changes the prompt or schedule. */
 function update() {
 	return defineTool({
 		name: "update",
@@ -151,7 +139,6 @@ function update() {
 	});
 }
 
-/** `ticker__tick__set_enabled`: switches the ticker on or off. */
 function setEnabled() {
 	return defineTool({
 		name: "set-enabled",
@@ -170,10 +157,8 @@ function setEnabled() {
 	});
 }
 
-/** A parked wait's checkpoint: the slot it waits for. */
 type WaitCheckpoint = { readonly slot: EpochMs };
 
-/** What one attempt of `wait` read and decided inside its one Chord scope. */
 type WaitAttempt =
 	| { readonly step: { readonly kind: "off" }; readonly row: TickRow }
 	| {
@@ -186,7 +171,6 @@ type WaitAttempt =
 			readonly claimed: ClaimResult;
 	  };
 
-/** `ticker__tick__wait`: parks until the ticker is due, claims that slot once, answers the row. */
 function wait() {
 	return defineTool({
 		name: "wait",
@@ -197,15 +181,14 @@ function wait() {
 			"now and call `wait` again; `due: false` means the ticker is off, or another call took this slot.",
 		parameters: obj({ tick: TickId }),
 		structuredOutputSchema: obj({ due: bool(), tick: TickId, row: TickRow }),
-		// A wake reruns `execute`: it must claim the same slot and count it once (the store's claim is a
-		// compare-and-set on the slot, and a replay by the same call gets its tick again).
+
 		replay: "safe",
 		execute: async ({ tick }, api, context) => {
 			const by = `${api.conversationId}:${api.callId}`;
 			const now = () => api.now() as EpochMs;
-			// The slot the call parked for; none on a fresh call.
+
 			let parked: EpochMs | undefined = (api.checkpoint as WaitCheckpoint | undefined)?.slot;
-			// A moved schedule makes the parked slot stale: the read after it says what to do, so try a few times.
+
 			for (let attempt = 0; attempt < 3; attempt++) {
 				const checkpoint = parked;
 				const tried: WaitAttempt = await chord(async (ctx): Promise<WaitAttempt> => {
@@ -231,7 +214,6 @@ function wait() {
 					return answered({ due: false, tick, row: claimed.row });
 				}
 				if (claimed.why === "notDue") {
-					// The row said due, the store's clock says not yet (clock skew): wait a moment and look again.
 					const slot = tried.step.slot;
 					return {
 						kind: "sleep",
@@ -239,7 +221,7 @@ function wait() {
 						checkpoint: { slot } satisfies WaitCheckpoint,
 					};
 				}
-				// stale: the schedule moved; read the row again without the old checkpoint.
+
 				parked = undefined;
 			}
 			const row = await chord(async (ctx) => (await getThingWith(TickKind, tick, "read", ctx)).tick.value, context);

@@ -1,6 +1,3 @@
-// The ticker kind's agent tools through a real worker and a scripted model (`testHarness`): a script makes, shows,
-// updates and switches a ticker; `wait` on an off ticker answers `due: false` at once; `wait` on a ticker due shortly
-// parks the call and wakes with `due: true`, the run written and the schedule moved.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -21,12 +18,10 @@ const MINUTE = 60_000;
 let t: TestServer;
 let h: TestHarness;
 beforeEach(async () => {
-	// The test model provider gives the agent its faux model; the harness's worker loads the ticker's worker facet.
 	t = await testServer({ plugins: [ROOT, TEST_MODEL_PROVIDER] }, context);
 	h = await testHarness(t, { plugins: [ROOT] }, context);
 });
 afterEach(async () => {
-	// The server closes also when the harness's close throws (that failure still fails the case).
 	try {
 		await h?.close(context);
 	} finally {
@@ -34,7 +29,6 @@ afterEach(async () => {
 	}
 });
 
-/** A script's codemode call and the model's closing words. */
 function script(code: string) {
 	return [
 		fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" }),
@@ -42,7 +36,6 @@ function script(code: string) {
 	];
 }
 
-/** The JSON object the script's result carries (its value, after the text around it). */
 function answerIn(text: string | undefined): Record<string, unknown> {
 	assert.ok(text !== undefined, "a result came back");
 	return JSON.parse(text.slice(text.indexOf("{")));
@@ -130,7 +123,7 @@ it("refuses wait before it parks when the agents may only read the ticker", asyn
 	);
 	assert.equal((await h.ask("Make a ticker.", context)).status, "done");
 	const tick = answerIn(h.results()[0]?.text).tick as string;
-	// The agents of the session get Viewer on the ticker: wait writes (it counts a run), so it must refuse at once.
+
 	const things = await thingsStore(t.host, context);
 	await things.setRole(
 		{

@@ -54,6 +54,5 @@ jobs:
           name: coverage
           path: coverage/
 
-      # ubuntu-latest has Google Chrome at /usr/bin/google-chrome; the harness finds it on the PATH.
       - name: Page tests (Chromium)
         run: npm run test:page

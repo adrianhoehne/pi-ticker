@@ -1,5 +1,3 @@
-// The ticker's schedule rules, without a server: when a ticker that is on runs next, and the refusals of a schedule
-// with neither or both of interval and time, or a one-shot time already gone.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { EpochMs } from "@earendil-works/pi-roam/v1";

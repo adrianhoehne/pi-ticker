@@ -1,6 +1,3 @@
-// The ticker store: one row per ticker, keyed by the thing's id. It is the one source the kind's `tick` state derives
-// from and every change goes through it. Server code of this plugin only: it checks no caller (the things layer
-// admits them).
 import {
 	bool,
 	EpochMs,
@@ -28,17 +25,14 @@ import { tickerPlugin } from "./plugin.ts";
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
 
-/** A ticker's row with the thing it belongs to. */
 const TickJobRow = obj({ thing: ThingId, tick: TickRow });
 
-/** Version 1 of the store contract, as 0.1.0 shipped it (its `fire` wrote a run without a slot). */
 const TickerStoreV1 = tickerPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
-		/** Ticker `thing`'s job; none while it has none (never after its make's commit). */
 		rows: queries(TickJobRow, { one: obj({ thing: ThingId }), all: obj({}) }),
-		/** Writes a new ticker's row; refused for a schedule with neither or both of interval and time. */
+
 		schedule: method(
 			obj({
 				thing: ThingId,
@@ -49,31 +43,25 @@ const TickerStoreV1 = tickerPlugin.local("store", {
 			}),
 			TickRow,
 		),
-		/** Changes the prompt or schedule; names only what changes. Answers the new row. */
+
 		patch: method(obj({ thing: ThingId, prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRow),
-		/** Switches the ticker on or off. Answers the new row. */
+
 		setEnabled: method(obj({ thing: ThingId, on: bool() }), TickRow),
-		/** Writes one fired run and moves the schedule to its next slot. Answers the new row. */
+
 		fire: method(obj({ thing: ThingId }), TickRow),
-		/** Drops a ticker's row. Safe to repeat. */
+
 		drop: method(obj({ thing: ThingId })),
 	},
 });
 
-/**
- * Version 2 of the store contract: `fire` becomes `claim({ thing, slot, by })`, the guarded compare-and-set of one
- * due slot. Nothing stored changes with it.
- */
 export const TickerStore = evolve(TickerStoreV1, (e) =>
 	e.removeMethod("fire").addMethod("claim", obj({ thing: ThingId, slot: EpochMs, by: str() }), ClaimObj()),
 );
 
-/** `ClaimResult`'s schema, for the store contract's declaration. */
 function ClaimObj() {
 	return obj({ fired: bool(), why: ClaimWhy, row: TickRow });
 }
 
-/** Version 1 of the ticker table, as 0.1.0 shipped it. */
 const JobsV1 = tickerPlugin.table("jobs", {
 	version: 1,
 	columns: {
@@ -91,12 +79,8 @@ const JobsV1 = tickerPlugin.table("jobs", {
 	key: ["thing"],
 });
 
-/**
- * Version 2: the slot claimed last and by whom, so one slot fires once and a replay gets its tick.
- */
 const Jobs = evolveTable(JobsV1, (t) => t.add("lastSlot", opt(EpochMs)).add("lastClaim", opt(str())).drop("lastError"));
 
-/** The columns of `Jobs` (see the table). */
 type JobColumns = {
 	thing: ThingId;
 	prompt: string;
@@ -111,7 +95,6 @@ type JobColumns = {
 	lastClaim?: string;
 };
 
-/** A stored row as a `TickRow` (the optional columns made absent, never null). */
 function tickOf(row: JobColumns): TickRow {
 	return {
 		prompt: row.prompt,
@@ -125,17 +108,11 @@ function tickOf(row: JobColumns): TickRow {
 	};
 }
 
-/**
- * When a ticker that is on runs next after the change made at `now`, or `null` while it is off. Refused for a
- * schedule with neither of interval and time, or with both, and for a one-shot time already gone.
- */
 export function nextRunOf(
 	schedule: { everyMs?: number; at?: EpochMs },
 	enabled: boolean,
 	now: EpochMs,
 ): EpochMs | null {
-	// The schedule is checked whether the ticker is on or off: an off ticker needs one too, and a one-shot
-	// already gone is refused before it can be switched on later.
 	if (schedule.everyMs !== undefined && schedule.at !== undefined) throw both();
 	if (schedule.everyMs === undefined && schedule.at === undefined) throw neither();
 	if (schedule.at !== undefined && schedule.at <= now) throw atPast();
@@ -144,32 +121,28 @@ export function nextRunOf(
 	return schedule.at!;
 }
 
-/** The refusal of a make naming both an interval and a one-shot time. */
 export function both() {
 	return invalid("args", "ticker: give an interval or a one-shot time, not both", {
 		message: messages.message("scheduleBoth"),
 	});
 }
 
-/** The refusal of a make naming neither. */
 export function neither() {
 	return invalid("args", "ticker: give an interval or a one-shot time", {
 		message: messages.message("scheduleNone"),
 	});
 }
 
-/** The refusal of a one-shot time already gone. */
 export function atPast() {
 	return invalid("args", "ticker: the one-shot time is in the past", {
 		message: messages.message("atPast"),
 	});
 }
 
-/** Serves `TickerStore` on `host`. */
 export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	host.serve(TickerStore, (_params, self) => {
 		const jobs = self.table(Jobs);
-		/** Reads ticker `thing`'s row inside `tx`; refuses a ticker without one. */
+
 		const rowIn = async (tx: Tx, thing: ThingId): Promise<JobColumns> => {
 			const row = await tx.get(jobs, { thing });
 			if (row === undefined) throw invalid("args", `ticker: no ticker ${thing}`);
@@ -184,9 +157,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				jobs,
 				{ map: (row) => ({ thing: row.thing, tick: tickOf(row) }) },
 				{
-					// The key.
 					one: ({ thing }: { thing: ThingId }) => query(Jobs).where((row) => eq(row.thing, thing)),
-					// Every ticker.
+
 					all: (_args: Record<never, never>) => query(Jobs),
 				},
 			),
@@ -249,14 +221,8 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
-/** A ticker's row with the two bookkeeping columns the store keeps for claims. */
 export type ClaimState = TickRow & { readonly lastSlot?: EpochMs; readonly lastClaim?: string };
 
-/**
- * What a claim of `slot` by `by` at `now` decides: the outcome and the row after it. One slot fires once; a replay
- * by the caller that claimed it gets its tick again, any other caller gets none. A ticker that is off, not due, or
- * whose schedule moved on fires nothing and keeps its run count.
- */
 export function decideClaim(
 	state: ClaimState,
 	slot: EpochMs,
@@ -285,12 +251,10 @@ export function decideClaim(
 	return { fired: true, why: "fired", next };
 }
 
-/** The status column's text as the two values the kind knows. */
 function statusOf(text: string): TickRow["lastStatus"] {
 	return text === "fired" ? "fired" : "idle";
 }
 
-/** A stored row as a `ClaimState`. */
 function stateOf(row: JobColumns): ClaimState {
 	return {
 		...tickOf(row),
@@ -299,7 +263,6 @@ function stateOf(row: JobColumns): ClaimState {
 	};
 }
 
-/** A `ClaimState` back as a stored row. */
 function rowOf(state: ClaimState, thing: ThingId): JobColumns {
 	const { lastSlot, lastClaim, ...tick } = state;
 	return {

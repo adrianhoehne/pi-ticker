@@ -1,6 +1,3 @@
-// The ticker kind on the server: a make writes the row and the state derives from it; the schedule checks refuse a
-// bad make and a bad update; Write changes the schedule and switches the ticker; firing writes the run and moves the
-// schedule; without Write nothing changes.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,12 +18,10 @@ beforeEach(async () => {
 });
 afterEach(() => k.close());
 
-/** A moment `ms` from now, as an epoch time. */
 function inMs(ms: number): EpochMs {
 	return (epochNow() + ms) as EpochMs;
 }
 
-/** Makes a ticker in Pi and gives `person` the role there; answers the ticker's id. */
 async function tickerFor(input: Record<string, unknown>, where = k.pi): Promise<TickId> {
 	return await k.thingIn(where, "Ticker", { prompt: "check", ...input });
 }
@@ -180,11 +175,10 @@ it("refuses switching on a one-shot whose time passed, and a write from a viewer
 	await k.role(k.pi, tick, { kind: "person", person: ann.person }, "participant");
 	await sleep(220);
 	await k.holding(ann, k.pi, tick, async (ref, ctx) => {
-		// Spend the one-shot: its time is now gone and it is off.
 		await ref.claim!({ slot: ref.tick!.value.nextRun!, by: "call-1" }, ctx);
 		await refused(ref.setEnabled!({ on: true }, ctx), "invalid", "atPast");
 	});
-	// Write is gone at Viewer: the methods are not offered at all.
+
 	await k.role(k.pi, tick, { kind: "person", person: ann.person }, "viewer");
 	await k.holding(ann, k.pi, tick, async (ref) => {
 		assert.equal(ref.update, undefined);
@@ -201,10 +195,10 @@ it("drops the ticker's row when the thing is removed, and dropping it again is s
 			const store = await ctx.get(TickerStore, {});
 			return (await store.rows.one.page({ thing: tick }, 1, ctx)).items.length;
 		}, context);
-	// `deleted` runs right after the remove commits, not inside the remove call: wait for the row to go.
+
 	for (let tries = 0; tries < 100 && (await rowsLeft()) !== 0; tries++) await sleep(20);
 	assert.equal(await rowsLeft(), 0, "the store row went with the thing");
-	// The things layer may run `deleted` again: a second drop is a no-op.
+
 	await k.host.root(async (ctx) => {
 		const store = await ctx.get(TickerStore, {});
 		await store.drop({ thing: tick }, ctx);
