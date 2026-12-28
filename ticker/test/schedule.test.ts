@@ -18,6 +18,25 @@ it("runs an interval ticker one interval from now, and a one-shot at its time", 
 
 it("runs an off ticker never", () => {
 	assert.equal(nextRunOf({ everyMs: MINUTE }, false, NOW), null);
+	assert.equal(nextRunOf({ at: (NOW + MINUTE) as EpochMs }, false, NOW), null);
+});
+
+it("refuses a schedule-less ticker, a doubled schedule and a past one-shot even while it is off", async () => {
+	await refused(
+		Promise.resolve().then(() => nextRunOf({}, false, NOW)),
+		"invalid",
+		"scheduleNone",
+	);
+	await refused(
+		Promise.resolve().then(() => nextRunOf({ everyMs: MINUTE, at: (NOW + MINUTE) as EpochMs }, false, NOW)),
+		"invalid",
+		"scheduleBoth",
+	);
+	await refused(
+		Promise.resolve().then(() => nextRunOf({ at: NOW }, false, NOW)),
+		"invalid",
+		"atPast",
+	);
 });
 
 it("refuses a schedule with neither or both, and a one-shot time in the past", async () => {

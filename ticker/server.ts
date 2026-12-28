@@ -5,9 +5,12 @@ import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { TickKind, type TickRow } from "./contract.ts";
 import { serveStore, TickerStore } from "./store.ts";
 
-/** The row a ticker without one reads as (never after its make's commit; a state needs a value). */
+/**
+ * The row a ticker without one reads as: never after its make's commit, but a state member needs a value, and the
+ * value keeps the kind's own schema (a prompt of at least one character).
+ */
 const EMPTY_TICK: TickRow = {
-	prompt: "",
+	prompt: "-",
 	enabled: false,
 	lastStatus: "idle",
 	runCount: 0,
@@ -29,7 +32,7 @@ export default defineFacet((host) => {
 				tick: () => self.derive([theRow()], ([{ rows }]) => rows[0]?.tick ?? EMPTY_TICK),
 				update: ({ prompt, everyMs, at }, ctx) => store.patch({ thing, prompt, everyMs, at }, ctx),
 				setEnabled: ({ on }, ctx) => store.setEnabled({ thing, on }, ctx),
-				tickFire: (_args, ctx) => store.fire({ thing }, ctx),
+				claim: ({ slot, by }, ctx) => store.claim({ thing, slot, by }, ctx),
 			};
 		},
 		/** A new ticker's row, before the commit that makes the thing; a throw makes nothing. */

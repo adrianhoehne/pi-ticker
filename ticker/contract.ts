@@ -1,5 +1,5 @@
 // The ticker kind (`ticker.tick`): a scheduled prompt the session's own agent waits for and acts on. Read sees the
-// ticker's whole row; Write changes the schedule and fires it by hand. An Editor of a place may make one there. Data
+// ticker's whole row; Write changes the schedule and claims a due slot. An Editor of a place may make one there. Data
 // only: every facet imports it.
 import {
 	bool,
@@ -30,12 +30,7 @@ export const MAX_EVERY_MS = 2_592_000_000;
 export const PROMPT_MAX = 8_000;
 
 /** How a ticker's last run went. */
-export const TickStatus = oneOf("idle", "fired", "failed");
-
-/** One run's result, as a ticker's row keeps it. */
-export const TickStatusValue = TickStatus;
-/** One run's result (see `TickStatus`). */
-export type TickStatusValue = Static<typeof TickStatus>;
+export const TickStatus = oneOf("idle", "fired");
 
 /** A ticker: its schedule, its prompt, and how its last run went. */
 export const TickRow = obj({
@@ -46,11 +41,18 @@ export const TickRow = obj({
 	nextRun: opt(EpochMs),
 	lastRun: opt(EpochMs),
 	lastStatus: TickStatus,
-	lastError: opt(str()),
 	runCount: int({ min: 0 }),
 });
 /** A ticker's row (see `TickRow`). */
 export type TickRow = Static<typeof TickRow>;
+
+/** What a claim did: fired the slot, answered a replay, or refused (`taken`, `stale`, `notDue`, `off`). */
+export const ClaimWhy = oneOf("fired", "replay", "taken", "stale", "notDue", "off");
+
+/** The answer of claiming a slot: whether this call got the tick, why, and the row after it. */
+export const ClaimResult = obj({ fired: bool(), why: ClaimWhy, row: TickRow });
+/** The answer of claiming a slot (see `ClaimResult`). */
+export type ClaimResult = Static<typeof ClaimResult>;
 
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
@@ -65,8 +67,8 @@ export const TickInput = obj({
 /** What a make hands over (see `TickInput`). */
 export type TickInput = Static<typeof TickInput>;
 
-/** A ticker: a prompt this session's agent gets on a schedule. */
-export const TickKind = tickerPlugin.thing("tick", {
+/** Version 1: the ticker kind as 0.1.0 shipped it (its `tickFire` wrote a run without a slot). */
+const TickKindV1 = tickerPlugin.thing("tick", {
 	version: 1,
 	make: { atLeast: editor },
 	state: { tick: TickRow },
@@ -75,7 +77,7 @@ export const TickKind = tickerPlugin.thing("tick", {
 		update: method(obj({ prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRow),
 		/** Switches the ticker on or off. */
 		setEnabled: method(obj({ on: bool() }), TickRow),
-		/** Writes one fired run and moves the schedule to its next slot. Called by the wait tool when due. */
+		/** Writes one fired run and moves the schedule to its next slot. */
 		tickFire: method(obj({}), TickRow),
 	},
 	ticks: {
@@ -88,6 +90,16 @@ export const TickKind = tickerPlugin.thing("tick", {
 	},
 	input: TickInput,
 });
+
+/**
+ * Version 2: `tickFire` becomes `claim({ slot, by })`, the guarded compare-and-set of one due slot.
+ */
+export const TickKind = TickKindV1.evolve((e) =>
+	e
+		.removeMethod("tickFire")
+		.addMethod("claim", obj({ slot: EpochMs, by: str() }), ClaimResult)
+		.changeTick("write", { gives: ["read", "update", "setEnabled", "claim"] }),
+);
 
 /** A ticker's id. */
 export type TickId = IdOf<typeof TickKind>;

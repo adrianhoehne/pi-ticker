@@ -16,10 +16,12 @@ session: the agent parks on a tool call until the ticker's next run, does the pr
 and parks again.
 
 - A ticker is a thing of the kind `ticker.tick`: a prompt, either an interval or a one-shot time, and an
-  on/off switch. It lives where it was made: in a session, a project, or Global.
+  on/off switch. It lives in a session (tools make them only there; a ticker made higher up is inherited
+  by the sessions below).
 - `ticker__tick__wait` parks the agent until `nextRun` (a Durable deadline sleep). The session's worker
-  stays up meanwhile. When the time comes the tool writes the run, moves the schedule and answers
-  `due: true`; the agent does the prompt and calls `wait` again.
+  stays up meanwhile. When the time comes the tool claims that slot once, writes the run, moves the
+  schedule and answers `due: true`; the agent does the prompt and calls `wait` again. A second call on
+  the same slot gets `due: false`.
 - A prompt section tells the agent to call `wait` at the end of its turn for every ticker of its session
   that is on.
 
@@ -31,12 +33,12 @@ and parks again.
 ## Install
 
 ```sh
-pi-roam plugin install git:github.com/<you>/pi-ticker    # a git URL or ref works too
+pi-roam plugin install git:github.com/adrianhoehne/pi-ticker    # a git URL or ref works too
 pi-roam apply                                            # or Apply on the Plugins page
 ```
 
 `pi-roam plugin install` also takes `npm:<package>` and a local folder. No restart is needed, only an
-apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.1.0`.
+apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.2.0`.
 
 ## Use
 
@@ -44,9 +46,9 @@ apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.1.0`.
   `ticker__tick__make` and `ticker__tick__wait`. Once parked, the next wake happens on its own.
 - **By hand.** In a session, **+ New → Ticker**. The form asks for the prompt and either an interval in
   minutes or a one-shot time. Picking it opens the ticker's pane beside the chat.
-- **The pane** shows on/off, interval or time, next run, last run, last status, last error and run count.
-  With Write it offers the switch, the prompt field and Save.
-- **Stop:** the switch in the pane, or `ticker__tick__set-enabled`. Turning a ticker back on restarts its
+- **The pane** shows on/off, next run, last run, last status and run count. With Write it offers the
+  switch, the prompt, the interval (in minutes) or the one-shot time, and Save.
+- **Stop:** the switch in the pane, or `ticker__tick__set_enabled`. Turning a ticker back on restarts its
   schedule: an interval from now, a one-shot at its time (refused once that time has passed).
 - **Delete:** the usual thing management (row menu, the session's Things list, Settings → Manage →
   Delete), or the built-in `remove` tool.
@@ -57,19 +59,28 @@ Behind code mode, in the namespace `ticker__tick`:
 
 | Verb | What it does |
 |---|---|
-| `make` | Makes a ticker in the session (or another place with Editor there): `prompt`, `everyMs` or `at`, `enabled`. Answers `{ tick }`. |
-| `show` | Reads a ticker's row: prompt, schedule, enabled, last run, last status, error, run count. |
+| `make` | Makes a ticker in this session: `name`, `prompt`, `everyMs` or `at`, `enabled`. Answers `{ tick }`. |
+| `show` | Reads a ticker's row: prompt, schedule, enabled, last run, last status, run count. |
 | `update` | Changes the prompt or the schedule; names only what changes. |
-| `set-enabled` | Switches the ticker on or off. |
-| `wait` | Parks until the ticker's next run. Answers `{ due, tick, row }`. `due: true` means: do the prompt now, then call `wait` again. `due: false` means the ticker is off. |
+| `set_enabled` | Switches the ticker on or off. |
+| `wait` | Parks until the ticker's next run, claims that slot once, answers `{ due, tick, row }`. `due: true`: do the prompt now, then call `wait` again. `due: false`: the ticker is off, or another call took the slot. Main conversation only. |
+
+The verbs are the declared names; in a script the installed tool names are `ticker__tick__make`,
+`ticker__tick__show`, `ticker__tick__update`, `ticker__tick__set_enabled` and `ticker__tick__wait`.
 
 ## Limits
 
 - **A ticker wakes its own session.** A plugin outside Pi Roam cannot put an input in front of another
   session's agent in 1.12 (`/v1/sessions` is a built-in plugin's contract). If a tick has to reach another
   session, the agent can use the built-in agent-to-agent tools as part of the tick's work.
+- **No parked `wait`, no tick.** The schedule runs only while the session's agent has a `wait` parked.
+  A ticker switched off and on again stays silent until someone talks to the session.
 - **A waiting ticker keeps a worker process up** until `nextRun`. One long sleep is one process per
   ticker session.
+- A schedule change or a stop reaches a parked `wait` within 60 seconds (`REREAD_MS`); the wait parks in
+  bounded steps and reads the ticker again each time.
+- A ticker made above a session (a project, Global) is inherited by the sessions below; the first agent
+  that waits on it fires it in its own session.
 - Interval: 60 000 to 2 592 000 000 ms (1 minute to 30 days). Prompt: 1 to 8 000 characters. Exactly one
   of interval and one-shot time; a one-shot time in the past is refused.
 - A one-shot fires once and switches itself off. There is no retry before the next slot, no cron
@@ -82,9 +93,9 @@ Behind code mode, in the namespace `ticker__tick`:
 npm install --ignore-scripts
 npm run format
 npm run check        # tsc, Biome, pi-roam plugin check
-npm test             # 16 tests: schedule rules, kind server, agent tools
+npm test             # 31 tests: schedule rules, claim rules, kind server, agent tools, time helpers
 npm run coverage     # the same with coverage, writes coverage/lcov.info and coverage/spec.txt
-npm run test:page    # 2 component tests in Chromium (needs CHROME/CHROMIUM_BIN, see below)
+npm run test:page    # 4 component tests in Chromium (needs CHROME/CHROMIUM_BIN, see below)
 ```
 
 `npm run test:page` finds Chrome or Chromium on the `PATH`, or `CHROMIUM_BIN` names one. If your
@@ -110,13 +121,14 @@ The fix is merged but not released yet; the layout keeps the tests green without
 ### Coverage
 
 Node's coverage covers the files the test process loads: `contract.ts`, `messages.ts`, `plugin.ts`,
-`server.ts` and `store.ts` are at 100 % lines (87.36 % branches, 97.06 % functions). `worker.ts` (bundled
-by esbuild for the worker) and `web.tsx` (runs in Chromium) are not instrumented; they are covered by the
-three harness tests and the two component tests.
+`server.ts`, `store.ts` and `time.ts` are at 100 % lines (89.05 % branches, 97.83 % functions). `worker.ts`
+(bundled by esbuild for the worker) and `web.tsx` (runs in Chromium) are not instrumented; they are
+covered by the harness tests and the component tests. The coverage gate also fails when one of the six
+expected files is missing from `lcov.info`.
 
 ## Status
 
-Version 0.1.0, experimental. The spec is in [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md).
+Version 0.2.0, experimental. The spec is in [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md).
 
 ## License
 

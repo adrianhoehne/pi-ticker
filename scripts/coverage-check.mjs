@@ -1,5 +1,5 @@
-// Reads coverage/lcov.info and fails when a file is below the thresholds. Usage:
-//   node scripts/coverage-check.mjs [coverage/lcov.info]
+// Reads coverage/lcov.info and fails when a file is below the thresholds or a file that must be covered is missing.
+// Usage: node scripts/coverage-check.mjs [coverage/lcov.info]
 // Thresholds come from the environment: MIN_LINES (default 100), MIN_BRANCHES (0), MIN_FUNCTIONS (0).
 import { readFileSync } from "node:fs";
 
@@ -7,6 +7,16 @@ const file = process.argv[2] ?? "coverage/lcov.info";
 const minLines = Number(process.env.MIN_LINES ?? 100);
 const minBranches = Number(process.env.MIN_BRANCHES ?? 0);
 const minFunctions = Number(process.env.MIN_FUNCTIONS ?? 0);
+
+// The files the Node test process loads and must report. Not here: worker.ts (esbuild bundle) and web.tsx (Chromium).
+const EXPECTED = [
+	"ticker/contract.ts",
+	"ticker/messages.ts",
+	"ticker/plugin.ts",
+	"ticker/server.ts",
+	"ticker/store.ts",
+	"ticker/time.ts",
+];
 
 const pct = (hit, found) => (found === 0 ? 100 : (hit / found) * 100);
 const rows = [];
@@ -41,6 +51,13 @@ for (const row of rows) {
 if (rows.length === 0) {
 	console.error(`${file}: no coverage records`);
 	process.exit(1);
+}
+const reported = new Set(rows.map((row) => row.file));
+for (const wanted of EXPECTED) {
+	if (!reported.has(wanted)) {
+		console.error(`FAIL ${wanted}: no coverage record (not loaded by any test?)`);
+		failed = true;
+	}
 }
 if (failed) {
 	console.error(`below the minimum: lines ${minLines} %, branches ${minBranches} %, functions ${minFunctions} %`);

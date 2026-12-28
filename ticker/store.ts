@@ -6,6 +6,8 @@ import {
 	EpochMs,
 	epochNow,
 	eq,
+	evolve,
+	evolveTable,
 	type FacetHost,
 	int,
 	invalid,
@@ -19,7 +21,7 @@ import {
 	ThingId,
 	type Tx,
 } from "@earendil-works/pi-roam/v1";
-import { MAX_EVERY_MS, MIN_EVERY_MS, PROMPT_MAX, TickRow, TickStatus } from "./contract.ts";
+import { type ClaimResult, ClaimWhy, MAX_EVERY_MS, MIN_EVERY_MS, PROMPT_MAX, TickRow } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tickerPlugin } from "./plugin.ts";
 
@@ -29,8 +31,8 @@ const Prompt = str({ min: 1, max: PROMPT_MAX });
 /** A ticker's row with the thing it belongs to. */
 const TickJobRow = obj({ thing: ThingId, tick: TickRow });
 
-/** Every ticker's row, its named queries and every write. */
-export const TickerStore = tickerPlugin.local("store", {
+/** Version 1 of the store contract, as 0.1.0 shipped it (its `fire` wrote a run without a slot). */
+const TickerStoreV1 = tickerPlugin.local("store", {
 	version: 1,
 	params: {},
 	members: {
@@ -58,8 +60,21 @@ export const TickerStore = tickerPlugin.local("store", {
 	},
 });
 
-/** One row per ticker. */
-const Jobs = tickerPlugin.table("jobs", {
+/**
+ * Version 2 of the store contract: `fire` becomes `claim({ thing, slot, by })`, the guarded compare-and-set of one
+ * due slot. Nothing stored changes with it.
+ */
+export const TickerStore = evolve(TickerStoreV1, (e) =>
+	e.removeMethod("fire").addMethod("claim", obj({ thing: ThingId, slot: EpochMs, by: str() }), ClaimObj()),
+);
+
+/** `ClaimResult`'s schema, for the store contract's declaration. */
+function ClaimObj() {
+	return obj({ fired: bool(), why: ClaimWhy, row: TickRow });
+}
+
+/** Version 1 of the ticker table, as 0.1.0 shipped it. */
+const JobsV1 = tickerPlugin.table("jobs", {
 	version: 1,
 	columns: {
 		thing: ThingId,
@@ -76,6 +91,11 @@ const Jobs = tickerPlugin.table("jobs", {
 	key: ["thing"],
 });
 
+/**
+ * Version 2: the slot claimed last and by whom, so one slot fires once and a replay gets its tick.
+ */
+const Jobs = evolveTable(JobsV1, (t) => t.add("lastSlot", opt(EpochMs)).add("lastClaim", opt(str())).drop("lastError"));
+
 /** The columns of `Jobs` (see the table). */
 type JobColumns = {
 	thing: ThingId;
@@ -86,8 +106,9 @@ type JobColumns = {
 	nextRun?: EpochMs;
 	lastRun?: EpochMs;
 	lastStatus: string;
-	lastError?: string;
 	runCount: number;
+	lastSlot?: EpochMs;
+	lastClaim?: string;
 };
 
 /** A stored row as a `TickRow` (the optional columns made absent, never null). */
@@ -100,7 +121,6 @@ function tickOf(row: JobColumns): TickRow {
 		...(row.nextRun === undefined || row.nextRun === null ? {} : { nextRun: row.nextRun }),
 		...(row.lastRun === undefined || row.lastRun === null ? {} : { lastRun: row.lastRun }),
 		lastStatus: row.lastStatus as TickRow["lastStatus"],
-		...(row.lastError === undefined || row.lastError === null ? {} : { lastError: row.lastError }),
 		runCount: row.runCount,
 	};
 }
@@ -114,14 +134,14 @@ export function nextRunOf(
 	enabled: boolean,
 	now: EpochMs,
 ): EpochMs | null {
+	// The schedule is checked whether the ticker is on or off: an off ticker needs one too, and a one-shot
+	// already gone is refused before it can be switched on later.
 	if (schedule.everyMs !== undefined && schedule.at !== undefined) throw both();
+	if (schedule.everyMs === undefined && schedule.at === undefined) throw neither();
+	if (schedule.at !== undefined && schedule.at <= now) throw atPast();
 	if (!enabled) return null;
 	if (schedule.everyMs !== undefined) return (now + schedule.everyMs) as EpochMs;
-	if (schedule.at !== undefined) {
-		if (schedule.at <= now) throw atPast();
-		return schedule.at;
-	}
-	throw neither();
+	return schedule.at!;
 }
 
 /** The refusal of a make naming both an interval and a one-shot time. */
@@ -212,21 +232,13 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					const next = nextRunOf({ everyMs: row.everyMs ?? undefined, at: row.at ?? undefined }, on, now);
 					return write(tx, { ...row, enabled: on, nextRun: next ?? undefined });
 				}, ctx),
-			fire: ({ thing }, ctx) =>
+			claim: ({ thing, slot, by }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await rowIn(tx, thing);
-					const now = epochNow();
-					const interval = row.everyMs !== undefined;
-					const nextRun = interval ? ((now + row.everyMs!) as EpochMs) : undefined;
-					return write(tx, {
-						...row,
-						lastRun: now,
-						lastStatus: "fired",
-						lastError: undefined,
-						runCount: row.runCount + 1,
-						nextRun,
-						enabled: interval ? row.enabled : false,
-					});
+					const decided = decideClaim(stateOf(row), slot, by, epochNow());
+					if (!decided.fired) return { fired: false, why: decided.why, row: tickOf(row) };
+					const written = write(tx, rowOf(decided.next, thing));
+					return { fired: true, why: decided.why, row: written };
 				}, ctx),
 			drop: ({ thing }, ctx) =>
 				self.tx(async (tx) => {
@@ -237,4 +249,65 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
-export { TickStatus };
+/** A ticker's row with the two bookkeeping columns the store keeps for claims. */
+export type ClaimState = TickRow & { readonly lastSlot?: EpochMs; readonly lastClaim?: string };
+
+/**
+ * What a claim of `slot` by `by` at `now` decides: the outcome and the row after it. One slot fires once; a replay
+ * by the caller that claimed it gets its tick again, any other caller gets none. A ticker that is off, not due, or
+ * whose schedule moved on fires nothing and keeps its run count.
+ */
+export function decideClaim(
+	state: ClaimState,
+	slot: EpochMs,
+	by: string,
+	now: EpochMs,
+): { fired: boolean; why: ClaimResult["why"]; next: ClaimState } {
+	if (state.lastSlot === slot) {
+		const mine = state.lastClaim === by;
+		return { fired: mine, why: mine ? "replay" : "taken", next: state };
+	}
+	if (!state.enabled || state.nextRun === undefined) return { fired: false, why: "off", next: state };
+	if (state.nextRun !== slot) return { fired: false, why: "stale", next: state };
+	if (state.nextRun > now) return { fired: false, why: "notDue", next: state };
+	const interval = state.everyMs !== undefined;
+	const { nextRun: _spent, ...rest } = state;
+	const next: ClaimState = {
+		...rest,
+		lastRun: now,
+		lastStatus: "fired",
+		runCount: state.runCount + 1,
+		lastSlot: slot,
+		lastClaim: by,
+		...(interval ? { nextRun: (now + state.everyMs!) as EpochMs } : {}),
+		enabled: interval ? state.enabled : false,
+	};
+	return { fired: true, why: "fired", next };
+}
+
+/** A stored row as a . */
+function stateOf(row: JobColumns): ClaimState {
+	return {
+		...tickOf(row),
+		...(row.lastSlot === undefined || row.lastSlot === null ? {} : { lastSlot: row.lastSlot }),
+		...(row.lastClaim === undefined || row.lastClaim === null ? {} : { lastClaim: row.lastClaim }),
+	};
+}
+
+/** A  back as a stored row. */
+function rowOf(state: ClaimState, thing: ThingId): JobColumns {
+	const { lastSlot, lastClaim, ...tick } = state;
+	return {
+		thing,
+		prompt: tick.prompt,
+		...(tick.everyMs === undefined ? {} : { everyMs: tick.everyMs }),
+		...(tick.at === undefined ? {} : { at: tick.at }),
+		enabled: tick.enabled,
+		...(tick.nextRun === undefined ? {} : { nextRun: tick.nextRun }),
+		...(tick.lastRun === undefined ? {} : { lastRun: tick.lastRun }),
+		lastStatus: tick.lastStatus,
+		runCount: tick.runCount,
+		...(lastSlot === undefined ? {} : { lastSlot }),
+		...(lastClaim === undefined ? {} : { lastClaim }),
+	};
+}
