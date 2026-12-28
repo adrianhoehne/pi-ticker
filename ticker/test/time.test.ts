@@ -36,4 +36,7 @@ it("takes whole minutes from 1 to 43200 for an interval", () => {
 		assert.equal(parseMinutes(text), undefined, text);
 	}
 	assert.equal(minutesOf(15 * 60_000), "15");
+	// An interval set by a tool to an odd value shows cleanly: whole minutes, or up to two decimals.
+	assert.equal(minutesOf(60_001), "1");
+	assert.equal(minutesOf(90_000), "1.5");
 });

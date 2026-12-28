@@ -26,19 +26,21 @@ import {
 	type SessionObjects,
 	thingTools,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import type { ClaimResult } from "./contract.ts";
 import { MAX_EVERY_MS, MIN_EVERY_MS, PROMPT_MAX, TickId, TickKind, TickRow } from "./contract.ts";
 import { tickerPlugin } from "./plugin.ts";
+import { waitStep } from "./wait-step.ts";
 
 /** Where a ticker's id comes from, as the tools' descriptions say it. */
 const TICK_FROM = `\`tick\` from ${agentTool(Workspace.name, "things")} (\`kind: "${agentKind(TickKind.name)}"\`) or a make's answer`;
 
+/** The wait tool's installed name: the prompt section goes only where the tool is offered (the main conversation). */
+const WAIT_TOOL = agentTool(TickKind.name, "wait");
+
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
 
-/** How long a parked wait sleeps before it reads the ticker again: a schedule change reaches it within this. */
-const REREAD_MS = 60_000;
-
-/** What the agent reads about waiting, in every conversation of every session. */
+/** What the agent reads about waiting, where it may call the tool. */
 const GUIDE =
 	"A ticker wakes this session's agent: a prompt it waits for on a schedule. To wait for one, call " +
 	"`ticker__tick__wait({ tick })` at the end of your turn, for each ticker of this session that is on (list them " +
@@ -52,10 +54,17 @@ export default defineFacet((_host, self) => {
 		instructions: `A ticker has \`prompt\`, either \`everyMs\` or \`at\`, and \`enabled\`. Call \`wait\` at the end of your turn for every ticker of this session that is on: it parks until the ticker's next run and keeps the worker up; with \`due: true\` do the \`prompt\`, then wait again. \`due: false\` means the ticker is off or another call took the slot.`,
 		tools: ({ here }) => [make(here), show(), update(), setEnabled(), wait()],
 	});
+	// Only where `wait` is offered: in a subagent's conversation the tool is not (scope "main"), and advice to call
+	// it would send the subagent into a refusal.
 	self.contribute(HarnessPlugins, [
 		{
 			name: tickerPlugin.id("guide"),
-			sections: [{ key: "ticker", render: () => GUIDE }],
+			sections: [
+				{
+					key: "ticker",
+					render: (input) => (input.agent.tools.some((tool) => tool.name === WAIT_TOOL) ? GUIDE : undefined),
+				},
+			],
 		},
 	]);
 });
@@ -164,6 +173,19 @@ function setEnabled() {
 /** A parked wait's checkpoint: the slot it waits for. */
 type WaitCheckpoint = { readonly slot: EpochMs };
 
+/** What one attempt of `wait` read and decided inside its one Chord scope. */
+type WaitAttempt =
+	| { readonly step: { readonly kind: "off" }; readonly row: TickRow }
+	| {
+			readonly step: { readonly kind: "park"; readonly slot: EpochMs; readonly until: EpochMs };
+			readonly row: TickRow;
+	  }
+	| {
+			readonly step: { readonly kind: "claim"; readonly slot: EpochMs };
+			readonly row: TickRow;
+			readonly claimed: ClaimResult;
+	  };
+
 /** `ticker__tick__wait`: parks until the ticker is due, claims that slot once, answers the row. */
 function wait() {
 	return defineTool({
@@ -183,36 +205,45 @@ function wait() {
 			const now = () => api.now() as EpochMs;
 			// The slot the call parked for; none on a fresh call.
 			let parked: EpochMs | undefined = (api.checkpoint as WaitCheckpoint | undefined)?.slot;
-			// A schedule change or another caller's claim makes the first slot stale: the row read next says what
-			// to do, so try it a few times, then give up without a tick.
+			// A moved schedule makes the parked slot stale: the read after it says what to do, so try a few times.
 			for (let attempt = 0; attempt < 3; attempt++) {
 				const checkpoint = parked;
-				const step = await chord(async (ctx) => {
+				const tried: WaitAttempt = await chord(async (ctx): Promise<WaitAttempt> => {
 					const held = await getThingWith(TickKind, tick, "write", ctx);
 					const row = held.tick.value;
-					// A replay after a park claims the slot it parked for, even when the row has moved on since.
-					const slot = checkpoint ?? (row.enabled ? row.nextRun : undefined);
-					if (slot === undefined) return { kind: "off" as const, row };
-					if (slot > now()) return { kind: "park" as const, row, slot };
-					const claimed = await held.claim({ slot, by }, ctx);
-					if (claimed.fired) return { kind: "fired" as const, row: claimed.row };
-					if (claimed.why === "taken" || claimed.why === "off") {
-						return { kind: "none" as const, row: claimed.row };
-					}
-					return { kind: "stale" as const, row: claimed.row };
+					const step = waitStep(row, checkpoint, now());
+					if (step.kind === "off") return { step, row };
+					if (step.kind === "park") return { step, row };
+					const claimed = await held.claim({ slot: step.slot, by }, ctx);
+					return { step, row, claimed };
 				}, context);
-				if (step.kind === "fired") return answered({ due: true, tick, row: step.row });
-				if (step.kind === "off" || step.kind === "none") return answered({ due: false, tick, row: step.row });
-				if (step.kind === "stale") {
-					parked = undefined;
-					continue;
+				if (tried.step.kind === "off") return answered({ due: false, tick, row: tried.row });
+				if (tried.step.kind === "park") {
+					return {
+						kind: "sleep",
+						until: tried.step.until,
+						checkpoint: { slot: tried.step.slot } satisfies WaitCheckpoint,
+					};
 				}
-				// Park in bounded steps: a schedule change or a switch reaches a waiting call within REREAD_MS.
-				const until = Math.min(step.slot, (api.now() + REREAD_MS) as EpochMs) as EpochMs;
-				return { kind: "sleep", until, checkpoint: { slot: step.slot } satisfies WaitCheckpoint };
+				const { claimed } = tried as Extract<WaitAttempt, { step: { kind: "claim" } }>;
+				if (claimed.fired) return answered({ due: true, tick, row: claimed.row });
+				if (claimed.why === "taken" || claimed.why === "off") {
+					return answered({ due: false, tick, row: claimed.row });
+				}
+				if (claimed.why === "notDue") {
+					// The row said due, the store's clock says not yet (clock skew): wait a moment and look again.
+					const slot = tried.step.slot;
+					return {
+						kind: "sleep",
+						until: Math.max(slot, (now() + 1000) as EpochMs) as EpochMs,
+						checkpoint: { slot } satisfies WaitCheckpoint,
+					};
+				}
+				// stale: the schedule moved; read the row again without the old checkpoint.
+				parked = undefined;
 			}
-			const held = await chord(async (ctx) => (await getThingWith(TickKind, tick, "read", ctx)).tick.value, context);
-			return answered({ due: false, tick, row: held });
+			const row = await chord(async (ctx) => (await getThingWith(TickKind, tick, "read", ctx)).tick.value, context);
+			return answered({ due: false, tick, row });
 		},
 	});
 }

@@ -1,6 +1,6 @@
 ---
 status: active
-description: The Pi Roam ticker plugin as built (0.2.0): a ticker thing in a session, a wait tool that parks the agent until the ticker's next run, its guarded slot claim, its store, pane and make form.
+description: The Pi Roam ticker plugin as built (0.2.1): a ticker thing in a session, a wait tool that parks the agent until the ticker's next run, its guarded slot claim, its store, pane and make form.
 ---
 
 # 01 — Ticker plugin
@@ -10,7 +10,7 @@ session. The agent parks on a tool call until the ticker's next run, claims that
 its own session, and parks again. The plugin is generic: nothing in it names a project, a host or a
 command.
 
-## Scope (0.2.0)
+## Scope (0.2.1)
 
 In:
 
@@ -63,6 +63,10 @@ Methods:
 The schedule is checked whether the ticker is on or off: a make or update with neither interval nor time,
 with both, or with a past one-shot is refused in every case.
 
+The version-1 base keeps the row exactly as 0.1.0 shipped it (`TickRowV1`: `failed` and `lastError`
+declared); version 2 changes `state` and the two results to `TickRow`. The table's v2 step also maps a
+`lastStatus` of `"failed"` to `"idle"` (no code path wrote it).
+
 ### Claiming a slot
 
 `claim` is the one write that fires. Given the row, `slot` and the caller `by`:
@@ -96,7 +100,8 @@ the history's base and an old store migrates when the object activates. The stor
 `thingTools(self, TickKind, …)` with the prompt section contributed to `HarnessPlugins`
 (`name: ticker.id("guide")`, section `ticker`), which tells the agent to call
 `ticker__tick__wait({ tick })` at the end of its turn for every ticker of its session that is on, and what
-`due: true` and `due: false` mean.
+`due: true` and `due: false` mean. The section renders only where the wait tool is offered (the main
+conversation): a subagent, which never gets `wait` (`scope: "main"`), is not told to call it.
 
 | Tool | Parameters | Notes |
 | --- | --- | --- |
@@ -112,13 +117,17 @@ the history's base and an old store migrates when the object activates. The stor
   it parks.
 - `api.now()` is the harness clock. `by` is `${conversationId}:${callId}`; the park's `checkpoint`
   carries `{ slot }`.
-- A fresh call takes `slot = row.nextRun` (only while on); a replay after a park takes the checkpointed
-  slot. If `slot > now`, the call returns a park `{ kind: "sleep", until: min(slot, now + 60 s),
-  checkpoint: { slot } }`; the worker stays up meanwhile. Bounded, so a schedule change, a stop, or a
-  re-enable reaches a waiting call within 60 s.
-- With `slot <= now` it claims that slot. `fired` or `replay` → `due: true`; `off` or `taken` →
-  `due: false`; `stale` or `notDue` → try again with the row read next (three attempts, then `due:
-  false`).
+- `waitStep(row, parked, now)` (`ticker/wait-step.ts`, pure, tested) decides each attempt: a fresh call
+  takes `slot = row.nextRun` (only while on), a replay the checkpointed slot. The call parks (with
+  checkpoint `{ slot }`) only while the ticker is on, still holds that very slot, and the slot lies in the
+  future — in bounded steps: `{ kind: "sleep", until: min(slot, now + 60 s), checkpoint: { slot } }`.
+  Anything else goes to `claim` with that slot: off → `off`, a moved schedule → `stale`, a due slot →
+  `fired`/`replay`. So a stop or a re-enable reaches a waiting call within 60 s, and a moved schedule
+  follows its new slot. A parked call re-reads the row at every wake (the bounded park does not sit on a
+  stale deadline).
+- `fired` or `replay` → `due: true`; `off` or `taken` → `due: false`; `stale` → read the row again
+  without the old checkpoint (three attempts, then `due: false`); `notDue` (clock skew between the
+  harness and the store) → park until the slot or `now + 1 s`.
 
 Two concurrent `wait`s on one slot: one gets `due: true`, the other `due: false` (`taken`).
 
@@ -159,12 +168,13 @@ Two concurrent `wait`s on one slot: one gets `due: true`, the other `due: false`
 
 ## Tests
 
-`npm test` (Node 26): 31 cases.
+`npm test` (Node 26): 36 cases.
 
 | File | Proves |
 | --- | --- |
 | `test/schedule.test.ts` | `nextRunOf`: interval from now, one-shot at its time, off never; refuses neither, both and a past one-shot even while off |
 | `test/claim.test.ts` | `decideClaim`: interval and one-shot fire, replay, taken, off, notDue, stale, one-shot stays armed on a refused claim |
+| `test/wait-step.test.ts` | `waitStep`: park bounded for a fresh and a parked call, claim when due, off, a stop or a moved schedule goes to claim |
 | `test/server.test.ts` | kind server: make/derive, validations, update, enable/disable, claim wiring (due one-shot, replay, taken, off, stale, notDue), viewer has no write methods, deletion drops the row, double drop safe |
 | `test/tools.test.ts` | script through code mode: make/show/update/set-enabled, `wait` on an off ticker (`due: false`), park + wake (`due: true`), two concurrent waits on one slot, viewer's `wait` refused before parking |
 | `test/time.test.ts` | local formatting and parsing, whole minutes, in Europe/Berlin |
@@ -174,9 +184,9 @@ controls for a Viewer; Save and switch reach the server with the right calls; a 
 error line; the make form holds Make and validates.
 
 Coverage (`npm run coverage`, `scripts/coverage-check.mjs`): `contract.ts`, `messages.ts`, `plugin.ts`,
-`server.ts`, `store.ts`, `time.ts` at 100 % lines; branches 89.05 %, functions 97.83 %. `worker.ts`
-(esbuild bundle) and `web.tsx` (Chromium) are not instrumented. The gate fails on a threshold or on an
-expected file missing from lcov.
+`server.ts`, `store.ts`, `time.ts`, `wait-step.ts` at 100 % lines; branches 90.07 %, functions 97.92 %.
+`worker.ts` (esbuild bundle) and `web.tsx` (Chromium) are not instrumented. The gate fails on a threshold
+or on an expected file missing from lcov.
 
 ## Findings
 

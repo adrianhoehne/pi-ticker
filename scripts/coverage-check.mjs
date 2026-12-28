@@ -16,6 +16,7 @@ const EXPECTED = [
 	"ticker/server.ts",
 	"ticker/store.ts",
 	"ticker/time.ts",
+	"ticker/wait-step.ts",
 ];
 
 const pct = (hit, found) => (found === 0 ? 100 : (hit / found) * 100);
@@ -37,6 +38,7 @@ for (const line of readFileSync(file, "utf8").split("\n")) {
 }
 
 let failed = false;
+let missed = false;
 for (const row of rows) {
 	const lines = pct(row.lh, row.lf);
 	const branches = pct(row.brh, row.brf);
@@ -56,10 +58,10 @@ const reported = new Set(rows.map((row) => row.file));
 for (const wanted of EXPECTED) {
 	if (!reported.has(wanted)) {
 		console.error(`FAIL ${wanted}: no coverage record (not loaded by any test?)`);
-		failed = true;
+		missed = true;
 	}
 }
 if (failed) {
 	console.error(`below the minimum: lines ${minLines} %, branches ${minBranches} %, functions ${minFunctions} %`);
-	process.exit(1);
 }
+if (failed || missed) process.exit(1);

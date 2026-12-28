@@ -41,7 +41,7 @@ export function parseMinutes(text: string): number | undefined {
 	return minutes >= 1 && minutes <= 43_200 ? minutes : undefined;
 }
 
-/** An interval in milliseconds as the minutes the form shows. */
+/** An interval in milliseconds as the minutes the form shows: whole minutes, or up to two decimals. */
 export function minutesOf(ms: number): string {
-	return String(ms / 60_000);
+	return String(Math.round(ms / 600) / 100);
 }

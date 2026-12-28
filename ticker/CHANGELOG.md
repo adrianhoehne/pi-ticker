@@ -1,3 +1,22 @@
+## [0.2.1]
+
+### Fixed
+
+- A parked `wait` acts on the row it re-reads: it parks only while the ticker is on and still holds the
+  parked slot, so a stop, a re-enable or a moved schedule really lands within 60 s (`waitStep` in
+  `ticker/wait-step.ts`).
+- `notDue` (clock skew between harness and store) parks until the slot instead of burning the retries
+  into a false `due: false`.
+- The prompt section renders only where `wait` is offered (the main conversation); subagents are no
+  longer told to call a tool they cannot call.
+- Intervals that are not whole minutes show cleanly in the pane (whole minutes or up to two decimals).
+- The coverage gate says which check failed (missing file vs threshold).
+
+### Changed
+
+- The version-1 kind base keeps 0.1.0's row (`failed`, `lastError`); version 2 changes the state and
+  results to the new row. The table's v2 step maps a `failed` status to `idle`.
+
 ## [0.2.0]
 
 ### Changed

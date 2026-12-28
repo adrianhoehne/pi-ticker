@@ -67,18 +67,31 @@ export const TickInput = obj({
 /** What a make hands over (see `TickInput`). */
 export type TickInput = Static<typeof TickInput>;
 
+/** A row as 0.1.0 kept it: `failed` and `lastError` were declared but no code path wrote them. */
+const TickRowV1 = obj({
+	prompt: str({ min: 1, max: PROMPT_MAX }),
+	everyMs: opt(int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS })),
+	at: opt(EpochMs),
+	enabled: bool(),
+	nextRun: opt(EpochMs),
+	lastRun: opt(EpochMs),
+	lastStatus: oneOf("idle", "fired", "failed"),
+	lastError: opt(str()),
+	runCount: int({ min: 0 }),
+});
+
 /** Version 1: the ticker kind as 0.1.0 shipped it (its `tickFire` wrote a run without a slot). */
 const TickKindV1 = tickerPlugin.thing("tick", {
 	version: 1,
 	make: { atLeast: editor },
-	state: { tick: TickRow },
+	state: { tick: TickRowV1 },
 	methods: {
 		/** Changes the prompt or schedule; names only what changes. */
-		update: method(obj({ prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRow),
+		update: method(obj({ prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRowV1),
 		/** Switches the ticker on or off. */
-		setEnabled: method(obj({ on: bool() }), TickRow),
+		setEnabled: method(obj({ on: bool() }), TickRowV1),
 		/** Writes one fired run and moves the schedule to its next slot. */
-		tickFire: method(obj({}), TickRow),
+		tickFire: method(obj({}), TickRowV1),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["tick"], atLeast: viewer },
@@ -96,6 +109,9 @@ const TickKindV1 = tickerPlugin.thing("tick", {
  */
 export const TickKind = TickKindV1.evolve((e) =>
 	e
+		.state("tick", TickRow)
+		.result("update", TickRow)
+		.result("setEnabled", TickRow)
 		.removeMethod("tickFire")
 		.addMethod("claim", obj({ slot: EpochMs, by: str() }), ClaimResult)
 		.changeTick("write", { gives: ["read", "update", "setEnabled", "claim"] }),

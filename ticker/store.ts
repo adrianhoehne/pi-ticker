@@ -120,7 +120,7 @@ function tickOf(row: JobColumns): TickRow {
 		enabled: row.enabled,
 		...(row.nextRun === undefined || row.nextRun === null ? {} : { nextRun: row.nextRun }),
 		...(row.lastRun === undefined || row.lastRun === null ? {} : { lastRun: row.lastRun }),
-		lastStatus: row.lastStatus as TickRow["lastStatus"],
+		lastStatus: statusOf(row.lastStatus),
 		runCount: row.runCount,
 	};
 }
@@ -285,7 +285,12 @@ export function decideClaim(
 	return { fired: true, why: "fired", next };
 }
 
-/** A stored row as a . */
+/** The status column's text as the two values the kind knows. */
+function statusOf(text: string): TickRow["lastStatus"] {
+	return text === "fired" ? "fired" : "idle";
+}
+
+/** A stored row as a `ClaimState`. */
 function stateOf(row: JobColumns): ClaimState {
 	return {
 		...tickOf(row),
@@ -294,7 +299,7 @@ function stateOf(row: JobColumns): ClaimState {
 	};
 }
 
-/** A  back as a stored row. */
+/** A `ClaimState` back as a stored row. */
 function rowOf(state: ClaimState, thing: ThingId): JobColumns {
 	const { lastSlot, lastClaim, ...tick } = state;
 	return {
