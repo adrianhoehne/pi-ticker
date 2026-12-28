@@ -1,38 +1,38 @@
 {
-  "name": "ticker",
-  "version": "0.1.0",
-  "description": "Generic tickers: wake a session agent on a schedule with a prompt.",
-  "keywords": [
-    "pi-roam-plugin"
-  ],
-  "license": "MIT",
-  "type": "module",
-  "exports": {
-    "./contract": "./ticker/contract.ts"
-  },
-  "engines": {
-    "node": ">=26.15.1"
-  },
-  "peerDependencies": {
-    "@earendil-works/pi-roam": "^1.12.0"
-  },
-  "devDependencies": {
-    "@earendil-works/pi-roam": "1.12.0",
-    "@biomejs/biome": "2.3.5",
-    "@testing-library/dom": "10.4.2",
-    "@types/node": "22.19.19",
-    "typescript": "7.1.1-rc"
-  },
-  "scripts": {
-    "format": "biome check --write .",
-    "check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-    "test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"ticker/test/*.test.ts\"",
-    "test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"ticker/test/*.test.tsx\"",
-    "coverage": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include=ticker/*.ts \"ticker/test/*.test.ts\""
-  },
-  "chord": {
-    "plugins": [
-      "ticker"
-    ]
-  }
+	"name": "ticker",
+	"version": "0.1.0",
+	"description": "Generic tickers: wake a session agent on a schedule with a prompt.",
+	"keywords": [
+		"pi-roam-plugin"
+	],
+	"license": "MIT",
+	"type": "module",
+	"exports": {
+		"./contract": "./ticker/contract.ts"
+	},
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.12.0"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.12.0",
+		"@biomejs/biome": "2.3.5",
+		"@testing-library/dom": "10.4.2",
+		"@types/node": "22.19.19",
+		"typescript": "7.1.1-rc"
+	},
+	"scripts": {
+		"format": "biome check --write .",
+		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"ticker/test/*.test.ts\"",
+		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"ticker/test/*.test.tsx\"",
+		"coverage": "mkdir -p coverage && node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include=ticker/*.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=coverage/spec.txt --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"ticker/test/*.test.ts\""
+	},
+	"chord": {
+		"plugins": [
+			"ticker"
+		]
+	}
 }

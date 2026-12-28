@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26.15.1"
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Check (tsc, biome, pi-roam plugin check)
+        run: npm run check
+
+      - name: Unit tests with coverage
+        run: npm run coverage
+
+      - name: Coverage gate
+        run: node scripts/coverage-check.mjs coverage/lcov.info
+
+      - name: Coverage in the job summary
+        if: always()
+        run: |
+          if [ -f coverage/spec.txt ]; then
+            {
+              echo "### Coverage"
+              echo '```'
+              sed -n '/start of coverage report/,$p' coverage/spec.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+
+      # ubuntu-latest has Google Chrome at /usr/bin/google-chrome; the harness finds it on the PATH.
+      - name: Page tests (Chromium)
+        run: npm run test:page
