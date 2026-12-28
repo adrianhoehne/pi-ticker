@@ -217,7 +217,7 @@ function wait() {
 					const slot = tried.step.slot;
 					return {
 						kind: "sleep",
-						until: Math.max(slot, (now() + 1000) as EpochMs) as EpochMs,
+						until: Math.max(slot, (now() + 5_000) as EpochMs) as EpochMs,
 						checkpoint: { slot } satisfies WaitCheckpoint,
 					};
 				}

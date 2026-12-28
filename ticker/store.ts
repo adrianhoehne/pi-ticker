@@ -18,14 +18,22 @@ import {
 	ThingId,
 	type Tx,
 } from "@earendil-works/pi-roam/v1";
-import { type ClaimResult, ClaimWhy, MAX_EVERY_MS, MIN_EVERY_MS, PROMPT_MAX, TickRow } from "./contract.ts";
+import {
+	ClaimResult,
+	type ClaimResult as ClaimResultType,
+	MAX_EVERY_MS,
+	MIN_EVERY_MS,
+	PROMPT_MAX,
+	TickRow,
+	TickRowV1,
+} from "./contract.ts";
 import { messages } from "./messages.ts";
 import { tickerPlugin } from "./plugin.ts";
 
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
 
-const TickJobRow = obj({ thing: ThingId, tick: TickRow });
+const TickJobRow = obj({ thing: ThingId, tick: TickRowV1 });
 
 const TickerStoreV1 = tickerPlugin.local("store", {
 	version: 1,
@@ -55,12 +63,13 @@ const TickerStoreV1 = tickerPlugin.local("store", {
 });
 
 export const TickerStore = evolve(TickerStoreV1, (e) =>
-	e.removeMethod("fire").addMethod("claim", obj({ thing: ThingId, slot: EpochMs, by: str() }), ClaimObj()),
+	e
+		.result("schedule", TickRow)
+		.result("patch", TickRow)
+		.result("setEnabled", TickRow)
+		.removeMethod("fire")
+		.addMethod("claim", obj({ thing: ThingId, slot: EpochMs, by: str() }), ClaimResult),
 );
-
-function ClaimObj() {
-	return obj({ fired: bool(), why: ClaimWhy, row: TickRow });
-}
 
 const JobsV1 = tickerPlugin.table("jobs", {
 	version: 1,
@@ -94,6 +103,19 @@ type JobColumns = {
 	lastSlot?: EpochMs;
 	lastClaim?: string;
 };
+
+export function narrowTick(row: TickRowV1): TickRow {
+	return {
+		prompt: row.prompt,
+		...(row.everyMs === undefined ? {} : { everyMs: row.everyMs }),
+		...(row.at === undefined ? {} : { at: row.at }),
+		enabled: row.enabled,
+		...(row.nextRun === undefined ? {} : { nextRun: row.nextRun }),
+		...(row.lastRun === undefined ? {} : { lastRun: row.lastRun }),
+		lastStatus: row.lastStatus === "fired" ? "fired" : "idle",
+		runCount: row.runCount,
+	};
+}
 
 function tickOf(row: JobColumns): TickRow {
 	return {
@@ -228,7 +250,7 @@ export function decideClaim(
 	slot: EpochMs,
 	by: string,
 	now: EpochMs,
-): { fired: boolean; why: ClaimResult["why"]; next: ClaimState } {
+): { fired: boolean; why: ClaimResultType["why"]; next: ClaimState } {
 	if (state.lastSlot === slot) {
 		const mine = state.lastClaim === by;
 		return { fired: mine, why: mine ? "replay" : "taken", next: state };

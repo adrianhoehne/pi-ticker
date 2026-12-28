@@ -121,7 +121,7 @@ The fix is merged but not released yet; the layout keeps the tests green without
 ### Coverage
 
 Node's coverage covers the files the test process loads: `contract.ts`, `messages.ts`, `plugin.ts`,
-`server.ts`, `store.ts`, `time.ts` and `wait-step.ts` are at 100 % lines (90.07 % branches, 97.92 %
+`server.ts`, `store.ts`, `time.ts` and `wait-step.ts` are at 100 % lines (90.68 % branches, 97.92 %
 functions). `worker.ts` (bundled by esbuild for the worker) and `web.tsx` (runs in Chromium) are not
 instrumented; they are covered by the harness tests and the component tests. The coverage gate also
 fails when one of the seven expected files is missing from `lcov.info`.

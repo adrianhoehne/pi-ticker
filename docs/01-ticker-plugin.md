@@ -84,14 +84,16 @@ One slot fires once. A refusal writes nothing.
 
 ## Store (contract v2, table v2)
 
-`ticker.store`: `rows.one({ thing })`, `rows.all()`, `schedule`, `patch`, `setEnabled`, `claim`, `drop`.
+`ticker.store`: `rows.one({ thing })`, `rows.all()`, `schedule`, `patch`, `setEnabled`, `claim`, `drop`. Its
+version-1 base declares the 0.1.0 row (`TickRowV1`) and v2 narrows the three results to `TickRow`; `rows` keeps the
+v1 row schema (a superset of what the store answers).
 Table `jobs` v2: `thing` (key), `prompt`, `everyMs?`, `at?`, `enabled`, `nextRun?`, `lastRun?`,
 `lastStatus`, `runCount`, `lastSlot?`, `lastClaim?`.
 
 `lastError` was dropped in v2 (no code path wrote it). The table is `evolveTable(JobsV1, …)`: v1 stays
 the history's base and an old store migrates when the object activates. The store contract is
 `evolve(TickerStoreV1, …)` (`fire` removed, `claim` added); the kind is
-`TickKindV1.evolve(… .removeMethod("tickFire").addMethod("claim", …).changeTick("write", …))`.
+`TickKindV1.evolve(… .state("tick", TickRow).result("update", TickRow).result("setEnabled", TickRow).removeMethod("tickFire").addMethod("claim", …).changeTick("write", …))`.
 
 `deleted` drops the row. It runs right after the remove commits; `drop` is safe to repeat.
 
@@ -127,7 +129,7 @@ conversation): a subagent, which never gets `wait` (`scope: "main"`), is not tol
   stale deadline).
 - `fired` or `replay` → `due: true`; `off` or `taken` → `due: false`; `stale` → read the row again
   without the old checkpoint (three attempts, then `due: false`); `notDue` (clock skew between the
-  harness and the store) → park until the slot or `now + 1 s`.
+  harness and the store) → park until the slot or `now + 5 s`.
 
 Two concurrent `wait`s on one slot: one gets `due: true`, the other `due: false` (`taken`).
 
@@ -184,7 +186,7 @@ controls for a Viewer; Save and switch reach the server with the right calls; a 
 error line; the make form holds Make and validates.
 
 Coverage (`npm run coverage`, `scripts/coverage-check.mjs`): `contract.ts`, `messages.ts`, `plugin.ts`,
-`server.ts`, `store.ts`, `time.ts`, `wait-step.ts` at 100 % lines; branches 90.07 %, functions 97.92 %.
+`server.ts`, `store.ts`, `time.ts`, `wait-step.ts` at 100 % lines; branches 90.68 %, functions 97.92 %.
 `worker.ts` (esbuild bundle) and `web.tsx` (Chromium) are not instrumented. The gate fails on a threshold
 or on an expected file missing from lcov.
 

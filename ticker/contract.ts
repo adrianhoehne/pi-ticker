@@ -57,7 +57,7 @@ export const TickInput = obj({
 
 export type TickInput = Static<typeof TickInput>;
 
-const TickRowV1 = obj({
+export const TickRowV1 = obj({
 	prompt: str({ min: 1, max: PROMPT_MAX }),
 	everyMs: opt(int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS })),
 	at: opt(EpochMs),
@@ -68,6 +68,8 @@ const TickRowV1 = obj({
 	lastError: opt(str()),
 	runCount: int({ min: 0 }),
 });
+
+export type TickRowV1 = Static<typeof TickRowV1>;
 
 const TickKindV1 = tickerPlugin.thing("tick", {
 	version: 1,

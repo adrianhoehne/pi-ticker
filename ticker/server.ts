@@ -1,7 +1,7 @@
 import { defineFacet } from "@earendil-works/pi-roam/v1";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { TickKind, type TickRow } from "./contract.ts";
-import { serveStore, TickerStore } from "./store.ts";
+import { narrowTick, serveStore, TickerStore } from "./store.ts";
 
 const EMPTY_TICK: TickRow = {
 	prompt: "-",
@@ -23,7 +23,8 @@ export default defineFacet((host) => {
 				return read;
 			};
 			return {
-				tick: () => self.derive([theRow()], ([{ rows }]) => rows[0]?.tick ?? EMPTY_TICK),
+				tick: () =>
+					self.derive([theRow()], ([{ rows }]) => (rows[0] === undefined ? EMPTY_TICK : narrowTick(rows[0].tick))),
 				update: ({ prompt, everyMs, at }, ctx) => store.patch({ thing, prompt, everyMs, at }, ctx),
 				setEnabled: ({ on }, ctx) => store.setEnabled({ thing, on }, ctx),
 				claim: ({ slot, by }, ctx) => store.claim({ thing, slot, by }, ctx),
