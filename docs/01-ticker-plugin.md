@@ -162,7 +162,7 @@ Two concurrent `wait`s on one slot: one gets `due: true`, the other `due: false`
 
 ## Tests
 
-`npm test` (Node 26): 36 cases.
+`npm test` (Node 26): 37 cases.
 
 | File | Proves |
 | --- | --- |
@@ -171,6 +171,7 @@ Two concurrent `wait`s on one slot: one gets `due: true`, the other `due: false`
 | `test/wait-step.test.ts` | `waitStep`: park bounded for a fresh and a parked call, claim when due, off, a stop or a moved schedule goes to claim |
 | `test/server.test.ts` | kind server: make/derive, validations, update, enable/disable, claim wiring (due one-shot, replay, taken, off, stale, notDue), viewer has no write methods, deletion drops the row, double drop safe |
 | `test/tools.test.ts` | script through code mode: make/show/update/set-enabled, `wait` on an off ticker (`due: false`), park + wake (`due: true`), two concurrent waits on one slot, viewer's `wait` refused before parking |
+| `test/messages.test.ts` | the wait tool card's words in English and German, with and without a count |
 | `test/time.test.ts` | local formatting and parsing, whole minutes, in Europe/Berlin |
 
 `npm run test:page` (Chromium): 4 cases in `test/tick-pane.test.tsx` — pane in local time and no edit
@@ -178,7 +179,7 @@ controls for a Viewer; Save and switch reach the server with the right calls; a 
 error line; the make form holds Make and validates.
 
 Coverage (`npm run coverage`, `scripts/coverage-check.mjs`): `contract.ts`, `messages.ts`, `plugin.ts`,
-`server.ts`, `store.ts`, `time.ts`, `wait-step.ts` at 100 % lines; branches 90.68 %, functions 97.92 %.
+`server.ts`, `store.ts`, `time.ts`, `wait-step.ts` at 100 % lines; branches 87.90 %, functions 97.83 %.
 `worker.ts` (esbuild bundle) and `web.tsx` (Chromium) are not instrumented. The gate fails on a threshold
 or on an expected file missing from lcov.
 

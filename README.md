@@ -97,7 +97,7 @@ The verbs are the declared names; in a script the installed tool names are `tick
 npm install --ignore-scripts
 npm run format
 npm run check        # tsc, Biome, pi-roam plugin check
-npm test             # 36 tests: schedule rules, claim rules, wait steps, kind server, agent tools, time helpers
+npm test             # 37 tests: schedule rules, claim rules, wait steps, kind server, agent tools, time helpers
 npm run coverage     # the same with coverage, writes coverage/lcov.info and coverage/spec.txt
 npm run test:page    # 4 component tests in Chromium (needs CHROME/CHROMIUM_BIN, see below)
 ```
@@ -125,7 +125,7 @@ The fix is merged but not released yet; the layout keeps the tests green without
 ### Coverage
 
 Node's coverage covers the files the test process loads: `contract.ts`, `messages.ts`, `plugin.ts`,
-`server.ts`, `store.ts`, `time.ts` and `wait-step.ts` are at 100 % lines (90.68 % branches, 97.92 %
+`server.ts`, `store.ts`, `time.ts` and `wait-step.ts` are at 100 % lines (87.90 % branches, 97.83 %
 functions). `worker.ts` (bundled by esbuild for the worker) and `web.tsx` (runs in Chromium) are not
 instrumented; they are covered by the harness tests and the component tests. The coverage gate also
 fails when one of the seven expected files is missing from `lcov.info`.
