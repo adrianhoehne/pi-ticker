@@ -1,13 +1,13 @@
 ---
 status: proposed
-description: A generic Pi Roam ticker plugin (Stufe 1): ticker things a session's agent manages with CRUD tools, a server-side clock that wakes a target session with a prompt, and a list view plus per-ticker Settings face.
+description: A generic Pi Roam ticker plugin (Stufe 1): ticker things a session's agent manages with CRUD tools, a server-side clock that wakes a target session with a prompt, and a pane view in the session showing config and status.
 ---
 
 # 01 — Ticker plugin (Stufe 1)
 
 A ticker wakes a session's agent on a schedule with a prompt. One ticker is one
-thing (`adrian.ticker.tick`). The plugin is generic: nothing in it names a
-project, a host, or an SSH command.
+thing (`ticker.tick`). The plugin is generic: nothing in it names a project, a
+host, or an SSH command.
 
 ## Scope
 
@@ -19,45 +19,44 @@ In Stufe 1:
   session (`SessionControl.send`).
 - Agent tools for CRUD: `make`, `show`, `update`, `set_enabled`, `run_now`,
   `remove`.
-- A page: a "Ticker" view on every place listing its tickers, and a Settings
-  face per ticker (config and status).
+- A page: the ticker's own view in a session pane, opened from the chat's
+  "+ New" list. The view shows config and status and edits config.
 
 Not in Stufe 1 (Stufe 2): cron expressions, a transcript entry renderer, a
 guard before the model call, webhook triggers, retry before the next slot, a
-`whenBusy` choice.
+`whenBusy` choice, a separate list of all tickers.
 
 ## Names and layout
 
 | Name | Value |
 | --- | --- |
-| Plugin | `adrian.ticker` (placeholder, change before publishing) |
-| Kind | `adrian.ticker.tick` (short `tick`), `configuration: true` |
-| Store | `adrian.ticker.store` (`tickerPlugin.local("store", …)`) |
-| Views | `tickerPlugin.view("tickers")` (list), `tickerPlugin.view("status")` |
-| Agent tools | `adrian__ticker__tick__make`, `__show`, `__update`, `__set_enabled`, `__run_now`, `__remove` |
+| Plugin | `ticker` (placeholder until published; not `adrian.*`, not `pi.*`) |
+| Kind | `ticker.tick` (short `tick`), content kind (no `configuration: true`) |
+| Store | `ticker.store` (`tickerPlugin.local("store", …)`) |
+| View | `tickerPlugin.view("ticker")` |
+| Agent tools | `ticker__tick__make`, `__show`, `__update`, `__set_enabled`, `__run_now`, `__remove` |
 
 Files:
 
 ```text
-plugin.ts        tickerPlugin = plugin("adrian.ticker")
+plugin.ts        tickerPlugin = plugin("ticker")
 messages.ts      en/de texts
-contract.ts      TickKind, TickRow, TickConfig, TickStatus, view ids
+contract.ts      TickKind, TickRow, view id
 store.ts         TickStore (table + named queries + methods)
 server.ts        thingServer for TickKind, TickClock, `deleted`
 clock.ts         TickClock (timer loop, injectable now/sleep) — testable
 worker.ts        thingTools for TickKind
-web.tsx          thingPage, workspaceView, Translations
-tickers.tsx      list view component
-tick-settings.tsx  Settings face component
+web.tsx          thingPage, Translations
+tick-pane.tsx    the ticker's view component
 test/            server, clock, tools, page tests
 ```
 
-## Kind: `adrian.ticker.tick`
+## Kind: `ticker.tick`
 
-Configuration kind (`configuration: true` on `thingPage`): a ticker shapes what
-happens at its place and below. It is made where an Editor may (`make:
-{ atLeast: editor }`). `placeAtLeast` stays at its default. `override` stays
-additive: several tickers per place.
+A content kind, like a document or a counter. It shows in the chat's "+ New"
+list and opens in a session pane on the right. It is made where an Editor may
+(`make: { atLeast: editor }`). `placeAtLeast` stays at its default. `override`
+stays additive: several tickers per place.
 
 State is one value per thing (`thingValue`, `thingServer`'s `values`), served as
 the kind's one state member `tick`:
@@ -102,7 +101,7 @@ twice (the docs say the things layer may retry `deleted`).
 The kind's `state` in the contract declares `tick: TickRow`, so the page reads
 it as `held.data.tick` with the `read` tick.
 
-## Store: `adrian.ticker.store`
+## Store: `ticker.store`
 
 The store is the single source of truth for the clock. It holds one table,
 keyed by the ticker's thing:
@@ -127,7 +126,7 @@ const Jobs = tickerPlugin.table("jobs", {
 });
 ```
 
-Named queries (params `obj({})` unless noted):
+Named queries (`params: obj({})` unless noted):
 
 - `ofThing({ thing })` → one row.
 - `all()` → every row, ordered by `nextRun` (nulls last), then `thing`.
@@ -169,7 +168,7 @@ interface ClockDeps {
 Loop:
 
 1. Read `soonest()`.
-2. No due row: sleep 60 s, repeat (bounded re-read picks up new tickers).
+2. No due row: sleep 60 s, repeat (the bounded re-read picks up new tickers).
 3. Next due at `nextRun`: sleep `max(0, nextRun - now())`, repeat.
 4. Rows with `nextRun <= now()`: fire each, one at a time, in `nextRun` order.
 
@@ -178,7 +177,7 @@ Firing one row:
 - `requestId = "ticker:" + thing + ":" + nextRun` (the due slot, stable across a
   restart) — a repeated fire for the same slot is delivered once.
 - `SessionControl({ session: target }).send({ text: prompt, author: { kind:
-  "plugin", plugin: "adrian.ticker", name: "Ticker" }, requestId, whenBusy:
+  "plugin", plugin: "ticker", name: "Ticker" }, requestId, whenBusy:
   "followUp" })`.
 - Success: `lastRun = now()`, `lastStatus = "success"`, `lastError = null`,
   `runCount + 1`. Interval row: `nextRun = now() + everyMs`. One-shot:
@@ -192,10 +191,13 @@ Firing one row:
 - `runNow` uses `requestId = "ticker:" + thing + ":now:" + now()` and writes the
   same record fields without changing `nextRun`.
 
-Catch-up on start (and after any long sleep): an interval row whose `nextRun` is
-more than one `everyMs` in the past does not fire for the missed slots. It
-records `lastStatus = "skipped"` and sets `nextRun = now() + everyMs`. A one-shot
-whose `at` is past fires once late.
+**Catch-up after downtime.** The clock sends only on a slot it reaches on time.
+Suppose the server was down for 2 hours and the ticker runs every 30 minutes:
+
+- Interval ticker: on start, the missed slots do not fire. The ticker records
+  `lastStatus = "skipped"` and sets `nextRun = now() + everyMs`. So one prompt
+  is skipped, not four sent in a burst.
+- One-shot ticker: a missed time fires once late, then turns off.
 
 ## Agent tools (`worker.ts`)
 
@@ -214,27 +216,24 @@ input }, ctx)`.
 | `remove` | `tick` | `{ removed: true }` | Removes the thing where it lives (`removeThing` as the agents, needs Move there). |
 
 Descriptions name where each id comes from: `target` and `tick` from
-`pi__things__workspace__workspaces` / `…__things({ kind:
-"adrian__ticker__tick" })` or a make's answer. No list tool: the agent lists with
-`pi__things__workspace__things({ kind: "adrian__ticker__tick" })`.
+`pi__things__workspace__workspaces` / `…__things({ kind: "ticker__tick" })` or a
+make's answer. No list tool: the agent lists with
+`pi__things__workspace__things({ kind: "ticker__tick" })`.
 
 ## Page (`web.tsx`)
 
-- `thingPage(self, TickKind, { title, icon, views: [], configuration: true,
-  settings: { component: TickerSettings, read: TICK_READ } })`. The Settings face
-  shows the config fields (editable with Edit, read-only otherwise) and the
-  status lines (next run, last run, status, error, count). Controls each need
-  their tick.
-- `workspaceView(self, { id: TickerListView, title: messages.message("tickers"),
-  component: Tickers, read: [] })` — the "Ticker" view on every place. The
-  component lists the place's tickers with `useThings(workspace, { kind:
-  TickKind })`, reads each row's status with `useHeldEach(TickKind, rows,
-  TICK_READ)`, and shows name (link to the ticker's face), target, schedule,
-  on/off, next and last run. All four list states show: loading, empty,
-  unavailable (`Unavailable`), failed (`ErrorLine`).
-- Reachable by link; a coding-rail row menu item opening the view is added with
-  the recipe "I want a menu item on the coding rail's rows" if the view is not
-  discoverable enough.
+- `thingPage(self, TickKind, { title, icon, views: [{ id: TickerView, title,
+  area: "main", component: TickPane, read: ["tick"] }] })`. The kind is content,
+  so "+ New" in the chat lists it and the view opens in a pane beside the chat,
+  as a board, document or widget does.
+- `TickPane` shows the config fields (editable with Write, read-only otherwise)
+  and the status lines (next run, last run, status, error, run count). Controls
+  each need their tick; a failure shows in an `ErrorLine`.
+- **Delete:** the user deletes the ticker with the standard thing management,
+  not with a button of this plugin. Delete sits in the mention row sheet, in the
+  session frame's Things list, and in the ticker's Settings face (Manage →
+  Delete, `removeThing` with a confirm), for a reader with Move at the ticker's
+  place. Agents delete with the `remove` tool.
 - Texts in `messages.ts`, English and German.
 
 ## Error cases
@@ -258,9 +257,8 @@ Descriptions name where each id comes from: `target` and `tick` from
   own agent is Editor of its session, so it can create and manage tickers in
   its own session. Project or Global tickers need Editor there.
 - The server sends as the server. Whoever may make a ticker can wake any
-  session, without Send in that session. Accepted for a single-owner Pi; a
-  shared Pi needs `make: { atLeast: admin }` or a fixed target. See open
-  questions.
+  session, without Send in that session. Accepted for a single-owner Pi. A
+  shared Pi needs `make: { atLeast: admin }` or a fixed target (Stufe 2).
 
 ## Testing
 
@@ -278,15 +276,15 @@ Time and sending are injected; no test waits on wall-clock time or a real model.
 | | "one-shot fires once then turns off" | one-shot end state |
 | | "archived target turns the ticker off and records the error" | ended-work rule |
 | | "other refusal keeps the schedule" | failure rule |
-| | "missed slots collapse to one" | catch-up rule |
+| | "missed interval slots do not fire and set skipped" | catch-up rule |
+| | "a missed one-shot fires once late" | one-shot catch-up |
 | | "re-arms from the store after a restart" | restart |
 | | "run_now fires without moving nextRun" | manual run |
 | `test/store.test.ts` | "soonest picks the enabled row with the earliest nextRun" | query |
 | `test/tools.test.ts` | "an agent makes, shows, updates, runs and removes a ticker in its session" | CRUD as the agents |
 | | "a viewer's tool calls are refused with the ticks they need" | ticks |
 | | "a make in a project needs Editor there" | role check |
-| `test/settings.test.tsx` | "the face shows config and status; edit controls only with Edit" | face |
-| `test/tickers-view.test.tsx` | "the list shows rows and all four states" | list view |
+| `test/tick-pane.test.tsx` | "the pane shows config and status; edit controls only with Write" | pane |
 
 Commands: `npm run check`, `npm test`, `npm run test:page`, `pi-roam plugin
 check`.
@@ -299,7 +297,7 @@ check`.
 | 1 | `plugin.ts`, `messages.ts`, `contract.ts`, `store.ts`, `server.ts` (`thingServer`, `making`, `deleted`) | `test/server.test.ts` and `test/store.test.ts` pass |
 | 2 | `clock.ts` and its wiring in `server.ts` (`SessionControl.send`) | `test/clock.test.ts` passes |
 | 3 | `worker.ts` tools | `test/tools.test.ts` passes |
-| 4 | `web.tsx`, `tickers.tsx`, `tick-settings.tsx` | `npm run test:page` passes, `npm run check` exit 0 |
+| 4 | `web.tsx`, `tick-pane.tsx` | `npm run test:page` passes, `npm run check` exit 0 |
 | 5 | Install as a folder source in the running Pi (`pi-roam plugin install ~/pi-ticker --yes`), Apply, test with a 1-minute ticker in a scratch session, then the anno6 watcher | manual: one plugin input after 60 s, `runCount` 1, off stops it, `pi-roam restart` keeps the next slot |
 
 Each stage builds on the one before it.
@@ -311,18 +309,23 @@ Each stage builds on the one before it.
 - `npm run test:page` passes.
 - `pi-roam plugin check` reports no findings; `pi-roam plugin list` shows the
   plugin on.
+- In the chat's "+ New" list a "Ticker" entry appears; choosing it opens the
+  ticker's pane.
 - In a scratch session, a ticker with `everyMs: 60000` produces one plugin
-  input per minute, visible in the transcript, and the ticker's face shows
-  `runCount` and the last run.
+  input per minute, visible in the transcript, and its pane shows `runCount` and
+  the last run.
 - Setting the ticker to off stops the inputs at the next check.
+- The user can delete a ticker through the standard thing management.
 - `pi-roam restart` while a ticker is enabled keeps firing at the next slot,
   with no double input for the same slot.
 
+## Decisions taken
+
+1. `make` rung: Editor (people and agents). Accepted for a single-owner Pi.
+2. No "New ticker" button in a list; agents make tickers, the user deletes them.
+3. The ticker's view in a session pane (from "+ New") replaces a separate list
+   view and a rail menu item.
+
 ## Open questions
 
-1. `make` roles on a shared Pi: keep Editor, or Admin only (since a ticker can
-   wake any session)? Default in Stufe 1: Editor, single-owner use.
-2. Should the list view also offer a New button and run/on-off controls, or is
-   the per-ticker Settings face enough for Stufe 1? Default: the face only.
-3. Is the "Ticker" view discoverable enough by link, or is a coding-rail row
-   menu item needed from the start? Default: link first, menu item if needed.
+None for Stufe 1.
