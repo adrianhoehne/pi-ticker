@@ -1,21 +1,114 @@
 # pi-ticker
 
-A Pi Roam plugin repository. The plugin is in [ticker/](ticker/) (listed in `package.json`'s
-`chord.plugins`), so the repository's `node_modules` sits outside the plugin's own folder. That
-layout keeps its tests working with Pi Roam 1.12.0, before the fix of
-[earendil-works/pi#13753](https://github.com/earendil-works/pi/issues/13753) ships.
+A [Pi Roam](https://pi.dev) plugin that gives a session's agent scheduled prompts. A ticker belongs to a
+session: the agent parks on a tool call until the ticker's next run, does the prompt in its own session,
+and parks again.
 
-- Spec: [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md)
-- Plugin: [ticker/README.md](ticker/README.md)
+## What it does
 
-## Develop
+- A ticker is a thing of the kind `ticker.tick`: a prompt, either an interval or a one-shot time, and an
+  on/off switch. It lives where it was made: in a session, a project, or Global.
+- `ticker__tick__wait` parks the agent until `nextRun` (a Durable deadline sleep). The session's worker
+  stays up meanwhile. When the time comes the tool writes the run, moves the schedule and answers
+  `due: true`; the agent does the prompt and calls `wait` again.
+- A prompt section tells the agent to call `wait` at the end of its turn for every ticker of its session
+  that is on.
+
+## Requirements
+
+- Pi Roam 1.12.0 (the plugin uses the public `/v1`, `/v1/server`, `/v1/worker` and `/v1/web` entry points)
+- For the tests: Node 26.15.1 or newer, and Chrome or Chromium for the component tests
+
+## Install
+
+```sh
+pi-roam plugin install git:github.com/<you>/pi-ticker    # a git URL or ref works too
+pi-roam apply                                            # or Apply on the Plugins page
+```
+
+`pi-roam plugin install` also takes `npm:<package>` and a local folder. No restart is needed, only an
+apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.1.0`.
+
+## Use
+
+- **From the agent.** "Create a ticker that checks X every 30 minutes, then wait for it." The agent calls
+  `ticker__tick__make` and `ticker__tick__wait`. Once parked, the next wake happens on its own.
+- **By hand.** In a session, **+ New → Ticker**. The form asks for the prompt and either an interval in
+  minutes or a one-shot time. Picking it opens the ticker's pane beside the chat.
+- **The pane** shows on/off, interval or time, next run, last run, last status, last error and run count.
+  With Write it offers the switch, the prompt field and Save.
+- **Stop:** the switch in the pane, or `ticker__tick__set-enabled`. Turning a ticker back on restarts its
+  schedule: an interval from now, a one-shot at its time (refused once that time has passed).
+- **Delete:** the usual thing management (row menu, the session's Things list, Settings → Manage →
+  Delete), or the built-in `remove` tool.
+
+## Agent tools
+
+Behind code mode, in the namespace `ticker__tick`:
+
+| Verb | What it does |
+|---|---|
+| `make` | Makes a ticker in the session (or another place with Editor there): `prompt`, `everyMs` or `at`, `enabled`. Answers `{ tick }`. |
+| `show` | Reads a ticker's row: prompt, schedule, enabled, last run, last status, error, run count. |
+| `update` | Changes the prompt or the schedule; names only what changes. |
+| `set-enabled` | Switches the ticker on or off. |
+| `wait` | Parks until the ticker's next run. Answers `{ due, tick, row }`. `due: true` means: do the prompt now, then call `wait` again. `due: false` means the ticker is off. |
+
+## Limits
+
+- **A ticker wakes its own session.** A plugin outside Pi Roam cannot put an input in front of another
+  session's agent in 1.12 (`/v1/sessions` is a built-in plugin's contract). If a tick has to reach another
+  session, the agent can use the built-in agent-to-agent tools as part of the tick's work.
+- **A waiting ticker keeps a worker process up** until `nextRun`. One long sleep is one process per
+  ticker session.
+- Interval: 60 000 to 2 592 000 000 ms (1 minute to 30 days). Prompt: 1 to 8 000 characters. Exactly one
+  of interval and one-shot time; a one-shot time in the past is refused.
+- A one-shot fires once and switches itself off. There is no retry before the next slot, no cron
+  expression, no guard before the model call and no webhook trigger.
+- The tick does not appear as its own entry kind in the transcript.
+
+## Development
 
 ```sh
 npm install --ignore-scripts
 npm run format
-npm run check
-npm test
+npm run check        # tsc, Biome, pi-roam plugin check
+npm test             # 16 tests: schedule rules, kind server, agent tools
+npm run coverage     # the same with coverage, writes coverage/lcov.info and coverage/spec.txt
+npm run test:page    # 2 component tests in Chromium (needs CHROME/CHROMIUM_BIN, see below)
 ```
 
-Tests need Node 26.15.1 or newer (the Pi's own `node` works):
-`~/.local/share/pi/install/node/node-v26.15.1-*/bin/node`.
+`npm run test:page` finds Chrome or Chromium on the `PATH`, or `CHROMIUM_BIN` names one. If your
+`/usr/bin/chromium-browser` is a Snap wrapper that hangs headless, point it at a real binary, for example
+Playwright's:
+
+```sh
+CHROMIUM_BIN=~/.cache/ms-playwright/chromium_headless_shell-*/chrome-linux/headless_shell npm run test:page
+```
+
+CI runs the same steps on every push and pull request (`.github/workflows/ci.yml`): check, tests with a
+coverage gate (`scripts/coverage-check.mjs`, default `MIN_LINES=100`), coverage in the job summary and as an
+artifact, then the component tests.
+
+### Repository layout
+
+The plugin sits in [`ticker/`](ticker/) and `package.json` lists it in `chord.plugins`, so the repository's
+`node_modules` lies outside the plugin folder. That is deliberate: on Pi Roam 1.12.0 a plugin at its
+repository root with its own `node_modules` cannot build facets that import built-in contracts in its
+tests ("outside the plugin's root", [earendil-works/pi#13753](https://github.com/earendil-works/pi/issues/13753)).
+The fix is merged but not released yet; the layout keeps the tests green without it.
+
+### Coverage
+
+Node's coverage covers the files the test process loads: `contract.ts`, `messages.ts`, `plugin.ts`,
+`server.ts` and `store.ts` are at 100 % lines (87.36 % branches, 97.06 % functions). `worker.ts` (bundled
+by esbuild for the worker) and `web.tsx` (runs in Chromium) are not instrumented; they are covered by the
+three harness tests and the two component tests.
+
+## Status
+
+Version 0.1.0, experimental. The spec is in [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
