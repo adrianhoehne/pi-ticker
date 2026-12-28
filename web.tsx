@@ -37,7 +37,7 @@ function ClockIcon() {
 	);
 }
 
-/** A ticker: its config and status for a reader, its switch, prompt and Run now for a writer. */
+/** A ticker: its config and status for a reader, its switch and prompt for a writer. */
 function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 	const row = held.data.tick;
 	const write = held.can.write;
@@ -45,17 +45,9 @@ function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 	const { t } = useMessages(messages);
 	const [prompt, setPrompt] = useState(row.prompt);
 	useEffect(() => setPrompt(row.prompt), [row.prompt]);
-	const status = statusText(row.lastStatus, t);
 	return (
 		<Stack gap="medium" data-tick-pane="">
 			<RowList>
-				<ValueRow data={{ "data-tick-target": "" }} label={t("target")} value={row.target} />
-				{row.everyMs === undefined ? null : (
-					<ValueRow data={{ "data-tick-every": "" }} label={t("everyMs")} value={String(row.everyMs)} />
-				)}
-				{row.at === undefined ? null : (
-					<ValueRow data={{ "data-tick-at": "" }} label={t("at")} value={iso(row.at)} />
-				)}
 				<SwitchRow
 					checked={row.enabled}
 					data={{ "data-tick-enabled": "" }}
@@ -65,6 +57,12 @@ function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 						write === undefined ? undefined : (on) => void action.run((ctx) => write.setEnabled({ on }, ctx))
 					}
 				/>
+				{row.everyMs === undefined ? null : (
+					<ValueRow data={{ "data-tick-every": "" }} label={t("everyMs")} value={String(row.everyMs)} />
+				)}
+				{row.at === undefined ? null : (
+					<ValueRow data={{ "data-tick-at": "" }} label={t("at")} value={iso(row.at)} />
+				)}
 				<ValueRow
 					data={{ "data-tick-next": "" }}
 					label={t("nextRun")}
@@ -75,7 +73,7 @@ function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 					label={t("lastRun")}
 					value={row.lastRun === undefined ? t("never") : iso(row.lastRun)}
 				/>
-				<ValueRow data={{ "data-tick-status": "" }} label={t("lastStatus")} value={status} />
+				<ValueRow data={{ "data-tick-status": "" }} label={t("lastStatus")} value={statusText(row.lastStatus, t)} />
 				<ValueRow data={{ "data-tick-error": "" }} label={t("lastError")} value={row.lastError ?? t("none")} />
 				<ValueRow data={{ "data-tick-runs": "" }} label={t("runCount")} value={String(row.runCount)} />
 			</RowList>
@@ -88,13 +86,6 @@ function TickPane({ held }: ThingViewProps<typeof TickKind, ["tick"]>) {
 						onClick={() => void action.run((ctx) => write.update({ prompt }, ctx))}
 					>
 						{t("save")}
-					</Button>
-					<Button
-						data-tick-run=""
-						pending={action.pending}
-						onClick={() => void action.run((ctx) => write.runNow({}, ctx))}
-					>
-						{t("runNow")}
 					</Button>
 				</RowList>
 			)}
@@ -111,15 +102,13 @@ function iso(at: number): string {
 /** A ticker's last status in the reader's language. */
 function statusText(
 	status: TickRow["lastStatus"],
-	t: (key: "statusIdle" | "statusSuccess" | "statusFailed" | "statusSkipped") => string,
+	t: (key: "statusIdle" | "statusFired" | "statusFailed") => string,
 ): string {
 	switch (status) {
-		case "success":
-			return t("statusSuccess");
+		case "fired":
+			return t("statusFired");
 		case "failed":
 			return t("statusFailed");
-		case "skipped":
-			return t("statusSkipped");
 		default:
 			return t("statusIdle");
 	}

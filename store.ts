@@ -1,6 +1,6 @@
-// The ticker store: one row per ticker, keyed by the thing's id. It is the one source the clock reads and every
-// write goes through it; the kind's `tick` state derives from the row. Server code of this plugin only: it checks no
-// caller (the things layer admits them).
+// The ticker store: one row per ticker, keyed by the thing's id. It is the one source the kind's `tick` state derives
+// from and every change goes through it. Server code of this plugin only: it checks no caller (the things layer
+// admits them).
 import {
 	bool,
 	EpochMs,
@@ -15,7 +15,6 @@ import {
 	type PiRoamPrincipal,
 	queries,
 	query,
-	SessionId,
 	str,
 	ThingId,
 	type Tx,
@@ -26,7 +25,6 @@ import { tickerPlugin } from "./plugin.ts";
 
 const Every = int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS });
 const Prompt = str({ min: 1, max: PROMPT_MAX });
-const Status = TickStatus;
 
 /** A ticker's row with the thing it belongs to. */
 const TickJobRow = obj({ thing: ThingId, tick: TickRow });
@@ -42,7 +40,6 @@ export const TickerStore = tickerPlugin.local("store", {
 		schedule: method(
 			obj({
 				thing: ThingId,
-				target: SessionId,
 				prompt: Prompt,
 				everyMs: opt(Every),
 				at: opt(EpochMs),
@@ -50,32 +47,12 @@ export const TickerStore = tickerPlugin.local("store", {
 			}),
 			TickRow,
 		),
-		/** Changes the target, prompt or schedule; names only what changes. Answers the new row. */
-		patch: method(
-			obj({
-				thing: ThingId,
-				target: opt(SessionId),
-				prompt: opt(Prompt),
-				everyMs: opt(Every),
-				at: opt(EpochMs),
-			}),
-			TickRow,
-		),
+		/** Changes the prompt or schedule; names only what changes. Answers the new row. */
+		patch: method(obj({ thing: ThingId, prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRow),
 		/** Switches the ticker on or off. Answers the new row. */
 		setEnabled: method(obj({ thing: ThingId, on: bool() }), TickRow),
-		/** Writes one run's outcome; `nextRun` is always written (absent clears it), `lastRun` and `enabled` only when given. */
-		record: method(
-			obj({
-				thing: ThingId,
-				status: Status,
-				error: opt(str()),
-				lastRun: opt(EpochMs),
-				nextRun: opt(EpochMs),
-				enabled: opt(bool()),
-				countRun: bool(),
-			}),
-			TickRow,
-		),
+		/** Writes one fired run and moves the schedule to its next slot. Answers the new row. */
+		fire: method(obj({ thing: ThingId }), TickRow),
 		/** Drops a ticker's row. Safe to repeat. */
 		drop: method(obj({ thing: ThingId })),
 	},
@@ -86,7 +63,6 @@ const Jobs = tickerPlugin.table("jobs", {
 	version: 1,
 	columns: {
 		thing: ThingId,
-		target: SessionId,
 		prompt: str(),
 		everyMs: opt(int()),
 		at: opt(EpochMs),
@@ -103,7 +79,6 @@ const Jobs = tickerPlugin.table("jobs", {
 /** The columns of `Jobs` (see the table). */
 type JobColumns = {
 	thing: ThingId;
-	target: SessionId;
 	prompt: string;
 	everyMs?: number;
 	at?: EpochMs;
@@ -118,7 +93,6 @@ type JobColumns = {
 /** A stored row as a `TickRow` (the optional columns made absent, never null). */
 function tickOf(row: JobColumns): TickRow {
 	return {
-		target: row.target,
 		prompt: row.prompt,
 		...(row.everyMs === undefined || row.everyMs === null ? {} : { everyMs: row.everyMs }),
 		...(row.at === undefined || row.at === null ? {} : { at: row.at }),
@@ -131,22 +105,44 @@ function tickOf(row: JobColumns): TickRow {
 	};
 }
 
-/** When a ticker that is on runs next after the change made at `now`, or `null` while it is off. */
-function nextRunOf(schedule: { everyMs?: number; at?: EpochMs }, enabled: boolean, now: EpochMs): EpochMs | null {
+/**
+ * When a ticker that is on runs next after the change made at `now`, or `null` while it is off. Refused for a
+ * schedule with neither of interval and time, or with both, and for a one-shot time already gone.
+ */
+export function nextRunOf(
+	schedule: { everyMs?: number; at?: EpochMs },
+	enabled: boolean,
+	now: EpochMs,
+): EpochMs | null {
+	if (schedule.everyMs !== undefined && schedule.at !== undefined) throw both();
 	if (!enabled) return null;
 	if (schedule.everyMs !== undefined) return (now + schedule.everyMs) as EpochMs;
 	if (schedule.at !== undefined) {
 		if (schedule.at <= now) throw atPast();
 		return schedule.at;
 	}
-	throw invalid("args", "ticker: the ticker has neither an interval nor a one-shot time", {
+	throw neither();
+}
+
+/** The refusal of a make naming both an interval and a one-shot time. */
+export function both() {
+	return invalid("args", "ticker: give an interval or a one-shot time, not both", {
+		message: messages.message("scheduleBoth"),
+	});
+}
+
+/** The refusal of a make naming neither. */
+export function neither() {
+	return invalid("args", "ticker: give an interval or a one-shot time", {
 		message: messages.message("scheduleNone"),
 	});
 }
 
 /** The refusal of a one-shot time already gone. */
 export function atPast() {
-	return invalid("args", "ticker: the one-shot time is in the past", { message: messages.message("atPast") });
+	return invalid("args", "ticker: the one-shot time is in the past", {
+		message: messages.message("atPast"),
+	});
 }
 
 /** Serves `TickerStore` on `host`. */
@@ -170,20 +166,16 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 				{
 					// The key.
 					one: ({ thing }: { thing: ThingId }) => query(Jobs).where((row) => eq(row.thing, thing)),
-					// Every ticker (the clock orders them itself:  is an optional column).
+					// Every ticker.
 					all: (_args: Record<never, never>) => query(Jobs),
 				},
 			),
-			schedule: ({ thing, target, prompt, everyMs, at, enabled }, ctx) =>
+			schedule: ({ thing, prompt, everyMs, at, enabled }, ctx) =>
 				self.tx(async (tx) => {
-					if ((everyMs === undefined) === (at === undefined)) {
-						throw everyMs !== undefined ? both() : neither();
-					}
 					const now = epochNow();
 					const nextRun = nextRunOf({ everyMs, at }, enabled, now);
 					return write(tx, {
 						thing,
-						target,
 						prompt,
 						...(everyMs === undefined ? {} : { everyMs }),
 						...(at === undefined ? {} : { at }),
@@ -193,22 +185,20 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 						runCount: 0,
 					});
 				}, ctx),
-			patch: ({ thing, target, prompt, everyMs, at }, ctx) =>
+			patch: ({ thing, prompt, everyMs, at }, ctx) =>
 				self.tx(async (tx) => {
 					if (everyMs !== undefined && at !== undefined) throw both();
 					const row = await rowIn(tx, thing);
-					const schedule = { everyMs: row.everyMs ?? undefined, at: row.at ?? undefined };
 					const changed = everyMs !== undefined || at !== undefined;
 					const next = changed
 						? everyMs !== undefined
 							? { everyMs, at: undefined }
 							: { everyMs: undefined, at }
-						: schedule;
+						: { everyMs: row.everyMs ?? undefined, at: row.at ?? undefined };
 					const now = epochNow();
 					const nextRun = changed ? nextRunOf(next, row.enabled, now) : (row.nextRun ?? undefined);
 					return write(tx, {
 						...row,
-						...(target === undefined ? {} : { target }),
 						...(prompt === undefined ? {} : { prompt }),
 						everyMs: next.everyMs,
 						at: next.at,
@@ -222,17 +212,20 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 					const next = nextRunOf({ everyMs: row.everyMs ?? undefined, at: row.at ?? undefined }, on, now);
 					return write(tx, { ...row, enabled: on, nextRun: next ?? undefined });
 				}, ctx),
-			record: ({ thing, status, error, lastRun, nextRun, enabled, countRun }, ctx) =>
+			fire: ({ thing }, ctx) =>
 				self.tx(async (tx) => {
 					const row = await rowIn(tx, thing);
+					const now = epochNow();
+					const interval = row.everyMs !== undefined;
+					const nextRun = interval ? ((now + row.everyMs!) as EpochMs) : undefined;
 					return write(tx, {
 						...row,
-						...(lastRun === undefined ? {} : { lastRun }),
-						nextRun: nextRun ?? undefined,
-						...(enabled === undefined ? {} : { enabled }),
-						lastStatus: status,
-						lastError: error,
-						runCount: row.runCount + (countRun ? 1 : 0),
+						lastRun: now,
+						lastStatus: "fired",
+						lastError: undefined,
+						runCount: row.runCount + 1,
+						nextRun,
+						enabled: interval ? row.enabled : false,
 					});
 				}, ctx),
 			drop: ({ thing }, ctx) =>
@@ -244,16 +237,4 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
 	});
 }
 
-/** The refusal of a make naming both an interval and a one-shot time. */
-function both() {
-	return invalid("args", "ticker: give an interval or a one-shot time, not both", {
-		message: messages.message("scheduleBoth"),
-	});
-}
-
-/** The refusal of a make naming neither. */
-function neither() {
-	return invalid("args", "ticker: give an interval or a one-shot time", {
-		message: messages.message("scheduleNone"),
-	});
-}
+export { TickStatus };

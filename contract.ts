@@ -1,5 +1,6 @@
-// The ticker kind (`ticker.tick`): a scheduled prompt for a session's agent. Read sees the ticker's whole row; Write
-// changes the schedule and fires it by hand. An Editor of a place may make one there. Data only: every facet imports it.
+// The ticker kind (`ticker.tick`): a scheduled prompt the session's own agent waits for and acts on. Read sees the
+// ticker's whole row; Write changes the schedule and fires it by hand. An Editor of a place may make one there. Data
+// only: every facet imports it.
 import {
 	bool,
 	EpochMs,
@@ -11,7 +12,6 @@ import {
 	oneOf,
 	opt,
 	participant,
-	SessionId,
 	type Static,
 	str,
 	viewer,
@@ -30,16 +30,15 @@ export const MAX_EVERY_MS = 2_592_000_000;
 export const PROMPT_MAX = 8_000;
 
 /** How a ticker's last run went. */
-export const TickStatus = oneOf("idle", "success", "failed", "skipped");
+export const TickStatus = oneOf("idle", "fired", "failed");
 
 /** One run's result, as a ticker's row keeps it. */
 export const TickStatusValue = TickStatus;
 /** One run's result (see `TickStatus`). */
 export type TickStatusValue = Static<typeof TickStatus>;
 
-/** A ticker: its schedule, its target session, and how its last run went. */
+/** A ticker: its schedule, its prompt, and how its last run went. */
 export const TickRow = obj({
-	target: SessionId,
 	prompt: str({ min: 1, max: PROMPT_MAX }),
 	everyMs: opt(int({ min: MIN_EVERY_MS, max: MAX_EVERY_MS })),
 	at: opt(EpochMs),
@@ -58,34 +57,30 @@ const Prompt = str({ min: 1, max: PROMPT_MAX });
 
 /** What a make hands over. */
 export const TickInput = obj({
-	target: SessionId,
 	prompt: Prompt,
 	everyMs: opt(Every),
 	at: opt(EpochMs),
 	enabled: opt(bool()),
 });
 
-/** A ticker: a prompt sent to a session's agent on a schedule. */
+/** A ticker: a prompt this session's agent gets on a schedule. */
 export const TickKind = tickerPlugin.thing("tick", {
 	version: 1,
 	make: { atLeast: editor },
 	state: { tick: TickRow },
 	methods: {
-		/** Changes the target, prompt or schedule; names only what changes. */
-		update: method(
-			obj({ target: opt(SessionId), prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }),
-			TickRow,
-		),
+		/** Changes the prompt or schedule; names only what changes. */
+		update: method(obj({ prompt: opt(Prompt), everyMs: opt(Every), at: opt(EpochMs) }), TickRow),
 		/** Switches the ticker on or off. */
 		setEnabled: method(obj({ on: bool() }), TickRow),
-		/** Sends the prompt now; the schedule stays as it is. */
-		runNow: method(obj({}), TickRow),
+		/** Writes one fired run and moves the schedule to its next slot. Called by the wait tool when due. */
+		tickFire: method(obj({}), TickRow),
 	},
 	ticks: {
 		read: { label: messages.message("tickRead"), gives: ["tick"], atLeast: viewer },
 		write: {
 			label: messages.message("tickWrite"),
-			gives: ["read", "update", "setEnabled", "runNow"],
+			gives: ["read", "update", "setEnabled", "tickFire"],
 			atLeast: participant,
 		},
 	},

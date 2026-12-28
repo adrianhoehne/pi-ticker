@@ -1,17 +1,16 @@
 // The ticker kind on the server: a make writes the row and the state derives from it; the schedule checks refuse a
-// bad make and a bad update; Write changes the schedule and switches the ticker; without Write nothing changes.
+// bad make and a bad update; Write changes the schedule and switches the ticker; firing writes the run and moves the
+// schedule; without Write nothing changes.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type EpochMs, epochNow, until } from "@earendil-works/pi-roam/v1";
-import { ids, type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
+import { type KindServer, kindServer, refused, within } from "@earendil-works/pi-roam/v1/testing";
 import { MIN_EVERY_MS, type TickId, TickKind } from "../contract.ts";
 import { tickerPlugin } from "../plugin.ts";
 import tickerServer from "../server.ts";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
-
-const SESSION = ids.session("s1");
 const MINUTE = MIN_EVERY_MS;
 
 let k: KindServer<typeof TickKind>;
@@ -26,8 +25,8 @@ function inMs(ms: number): EpochMs {
 }
 
 /** Makes a ticker in Pi and gives `person` the role there; answers the ticker's id. */
-async function tickerFor(input: Record<string, unknown>): Promise<TickId> {
-	return await k.thingIn(k.pi, "Ticker", { target: SESSION, prompt: "check", ...input });
+async function tickerFor(input: Record<string, unknown>, where = k.pi): Promise<TickId> {
+	return await k.thingIn(where, "Ticker", { prompt: "check", ...input });
 }
 
 it("writes the ticker's row on make and derives its state from it", async () => {
@@ -64,13 +63,13 @@ it("writes no next run for a ticker made off", async () => {
 });
 
 it("refuses a make with neither or both of interval and time, and a time in the past", async () => {
-	await refused(k.thingIn(k.pi, "Neither", { target: SESSION, prompt: "check" }), "invalid", "scheduleNone");
+	await refused(k.thingIn(k.pi, "Neither", { prompt: "check" }), "invalid", "scheduleNone");
 	await refused(
-		k.thingIn(k.pi, "Both", { target: SESSION, prompt: "check", everyMs: MINUTE, at: inMs(MINUTE) }),
+		k.thingIn(k.pi, "Both", { prompt: "check", everyMs: MINUTE, at: inMs(MINUTE) }),
 		"invalid",
 		"scheduleBoth",
 	);
-	await refused(k.thingIn(k.pi, "Past", { target: SESSION, prompt: "check", at: inMs(-MINUTE) }), "invalid", "atPast");
+	await refused(k.thingIn(k.pi, "Past", { prompt: "check", at: inMs(-MINUTE) }), "invalid", "atPast");
 });
 
 it("writes a new schedule and moves the next run on update", async () => {
@@ -83,6 +82,7 @@ it("writes a new schedule and moves the next run on update", async () => {
 		assert.equal(row.at, at);
 		assert.equal(row.everyMs, undefined, "the interval gives way to the one-shot");
 		assert.equal(row.nextRun, at);
+		assert.equal(row.prompt, "check", "the prompt stays when not named");
 	});
 });
 
@@ -101,6 +101,33 @@ it("clears the next run when switched off, and recomputes it when switched on", 
 	});
 });
 
+it("writes a fired run, counts it and moves the schedule to its next slot", async () => {
+	const ann = await k.person("Ann");
+	const tick = await tickerFor({ everyMs: MINUTE });
+	await k.role(k.pi, tick, { kind: "person", person: ann.person }, "participant");
+	await k.holding(ann, k.pi, tick, async (ref, ctx) => {
+		const before = epochNow();
+		const fired = await ref.tickFire!({}, ctx);
+		assert.equal(fired.lastStatus, "fired");
+		assert.equal(fired.runCount, 1);
+		assert.ok(fired.lastRun !== undefined && fired.lastRun >= before);
+		assert.ok(fired.nextRun !== undefined && fired.nextRun >= before + MINUTE, "the next slot");
+		assert.equal(fired.enabled, true);
+	});
+});
+
+it("turns a one-shot off when it fires", async () => {
+	const ann = await k.person("Ann");
+	const tick = await tickerFor({ at: inMs(MINUTE) });
+	await k.role(k.pi, tick, { kind: "person", person: ann.person }, "participant");
+	await k.holding(ann, k.pi, tick, async (ref, ctx) => {
+		const fired = await ref.tickFire!({}, ctx);
+		assert.equal(fired.enabled, false);
+		assert.equal(fired.nextRun, undefined);
+		assert.equal(fired.runCount, 1);
+	});
+});
+
 it("refuses switching on a one-shot whose time passed, and a write from a viewer", async () => {
 	const ann = await k.person("Ann");
 	const tick = await tickerFor({ at: inMs(-MINUTE), enabled: false });
@@ -113,7 +140,7 @@ it("refuses switching on a one-shot whose time passed, and a write from a viewer
 	await k.holding(ann, k.pi, tick, async (ref) => {
 		assert.equal(ref.update, undefined);
 		assert.equal(ref.setEnabled, undefined);
-		assert.equal(ref.runNow, undefined);
+		assert.equal(ref.tickFire, undefined);
 	});
 });
 

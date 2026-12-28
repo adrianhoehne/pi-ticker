@@ -358,6 +358,20 @@ Options:
 3. **Install the plugin as a built-in** in a Pi Roam checkout (`apps/roam/plugins/ticker`), where
    `/v1/sessions` is importable. That ties it to a checkout instead of a folder source.
 
+**Second blocker (found while building Option 1): a third-party plugin cannot add agent tools.**
+`WORKER_MODULES` of Pi Roam 1.12 also holds only `@earendil-works/pi-roam/v1` and
+`@earendil-works/pi-roam/v1/worker`. The agent-tool helpers (`thingTools`, `makeAsAgents`,
+`getThingWith`, `answered`, `defineTool`, `HarnessPlugins`) live in `/v1/worker/harness`, the
+harness plugin's contract. The plugin build refuses it the same way: "outside the plugin's root".
+The docs say the opposite (target-api section 2: built-ins and third-party plugins use the same API,
+no internal tier; writing-plugins.md step 4 points to the agent-tool recipe that imports it).
+
+What that means for Option 1: kind, store and pane work and are tested (13 tests pass). The worker
+facet with `ticker__tick__wait` (a tool whose `execute` returns `{ kind: "sleep", until }` to park
+until the ticker's next run) is written; its 3 harness tests fail because the facet does not build
+as a third-party plugin. Both blockers have the same fix: publish `/v1/worker/harness` and
+`/v1/sessions` (or an input contract) to third-party facets.
+
 ## Findings while building (Stufe 1)
 
 **Blocker: a third-party plugin cannot send an input to a session.** The public server API is
