@@ -4,6 +4,8 @@
 
 ### Added
 
+- Agent tools (code mode, `nudge__nudge`): `make`, `show`, `update`, `set_enabled`, plus a prompt section
+  telling the agent what a nudge is and that it never waits for one.
 - The nudge: scheduled prompts that land in a session's chat without parking its agent. A nudge is a thing
   (`nudge.nudge`) with a prompt, an interval or a one-shot time and an on/off switch; the server's scheduler
   claims each due slot once (guarded, like the ticker's claim) and places the prompt through the sessions

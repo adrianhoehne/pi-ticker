@@ -37,11 +37,13 @@ the server's scheduler places each due prompt into the target session through th
 not held, a busy one gets the message queued (`followUp`), an idle one starts working on it.
 
 - A nudge is a thing (`nudge.nudge`) with a prompt, either an interval or a one-shot time, and an on/off switch,
-  made like a ticker: **+ New → Nudge**, or from an agent. The target is the session it lives in, or any session
-  by its id.
+  made like a ticker: **+ New → Nudge**, or from an agent with `nudge__nudge__make`. The target is the session
+  it lives in, or any session by its id.
 - A failed send (a target that is no session, a session whose work ended) is recorded on the nudge's row
   (`Last status: failed`, `Last error`); its slot is spent either way — the schedule moves on, never loops on
   a refusal.
+- Agent tools (code mode, namespace `nudge__nudge`): `make`, `show`, `update`, `set_enabled` — the ticker's
+  verbs minus `wait`: a nudge never parks, so there is nothing to wait for; it arrives as a message.
 - Development and tests: see [nudge/README.md](nudge/README.md). The e2e tests need Node 26.15.1+.
 
 ## Requirements
@@ -93,9 +95,9 @@ The verbs are the declared names; in a script the installed tool names are `tick
 
 ## Limits
 
-- **A ticker wakes its own session.** A plugin outside Pi Roam cannot put an input in front of another
-  session's agent in 1.12 (`/v1/sessions` is a built-in plugin's contract). If a tick has to reach another
-  session, the agent can use the built-in agent-to-agent tools as part of the tick's work.
+- **A ticker wakes its own session.** The ticker parks its own session's agent, so a tick reaches that
+  session alone. For another session — or when the chat must stay free — use `nudge`, whose target is any
+  session by id.
 - **No parked `wait`, no tick.** The schedule runs only while the session's agent has a `wait` parked.
   A ticker switched off and on again stays silent until someone talks to the session.
 - **A waiting ticker keeps a worker process up** until `nextRun`. One long sleep is one process per
