@@ -24,6 +24,25 @@ and parks again.
   the same slot gets `due: false`.
 - A prompt section tells the agent to call `wait` at the end of its turn for every ticker of its session
   that is on.
+- **A limit, honestly:** while a ticker is on, the session is busy until its next run — Pi Roam places new
+  chat messages only at generation boundaries, and a parked wait ends none. Typed messages wait in the queue
+  (or need a Stop, which withdraws them). That is Durable's behaviour, not a bug; use `nudge` below when the
+  chat must stay free.
+
+## The second plugin: nudge
+
+This repository carries a second plugin, **nudge** (`nudge.nudge`), for schedules that must *not* block a chat:
+the server's scheduler places each due prompt into the target session through the sessions plugin's
+`SessionControl` — the same door a webhook's news or canvas's sends use. Nothing parks: the session's agent is
+not held, a busy one gets the message queued (`followUp`), an idle one starts working on it.
+
+- A nudge is a thing (`nudge.nudge`) with a prompt, either an interval or a one-shot time, and an on/off switch,
+  made like a ticker: **+ New → Nudge**, or from an agent. The target is the session it lives in, or any session
+  by its id.
+- A failed send (a target that is no session, a session whose work ended) is recorded on the nudge's row
+  (`Last status: failed`, `Last error`); its slot is spent either way — the schedule moves on, never loops on
+  a refusal.
+- Development and tests: see [nudge/README.md](nudge/README.md). The e2e tests need Node 26.15.1+.
 
 ## Requirements
 

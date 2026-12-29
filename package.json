@@ -8,7 +8,8 @@
 	"license": "MIT",
 	"type": "module",
 	"exports": {
-		"./contract": "./ticker/contract.ts"
+		"./contract": "./ticker/contract.ts",
+		"./nudge/contract": "./nudge/contract.ts"
 	},
 	"engines": {
 		"node": ">=26.15.1"
@@ -26,13 +27,14 @@
 	"scripts": {
 		"format": "biome check --write .",
 		"check": "tsc -p . && biome check --error-on-warnings . && pi-roam plugin check .",
-		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"ticker/test/*.test.ts\"",
-		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"ticker/test/*.test.tsx\"",
-		"coverage": "mkdir -p coverage && node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include=ticker/*.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=coverage/spec.txt --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"ticker/test/*.test.ts\""
+		"test": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 \"ticker/test/*.test.ts\" \"nudge/test/*.test.ts\"",
+		"test:page": "node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --test-force-exit \"ticker/test/*.test.tsx\" \"nudge/test/*.test.tsx\"",
+		"coverage": "mkdir -p coverage && node --disable-warning=ExperimentalWarning --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=120000 --experimental-test-coverage --test-coverage-include=ticker/*.ts --test-coverage-include=nudge/*.ts --test-reporter=spec --test-reporter-destination=stdout --test-reporter=spec --test-reporter-destination=coverage/spec.txt --test-reporter=lcov --test-reporter-destination=coverage/lcov.info \"ticker/test/*.test.ts\" \"nudge/test/*.test.ts\""
 	},
 	"chord": {
 		"plugins": [
-			"ticker"
+			"ticker",
+			"nudge"
 		]
 	}
 }

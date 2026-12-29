@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "nudge",
+	"version": "0.1.0",
+	"title": "Nudge",
+	"description": "Chat nudges: place a prompt into a session on a schedule, without parking its agent."
+}

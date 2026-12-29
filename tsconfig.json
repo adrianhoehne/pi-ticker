@@ -1,4 +1,4 @@
 {
 	"extends": "@earendil-works/pi-roam/tsconfig.plugin.json",
-	"include": ["ticker/*.ts", "ticker/*.tsx", "ticker/test/**/*"]
+	"include": ["ticker/*.ts", "ticker/*.tsx", "ticker/test/**/*", "nudge/*.ts", "nudge/*.tsx", "nudge/test/**/*"]
 }
