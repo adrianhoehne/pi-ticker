@@ -4,6 +4,8 @@ const file = process.argv[2] ?? "coverage/lcov.info";
 const minLines = Number(process.env.MIN_LINES ?? 100);
 const minBranches = Number(process.env.MIN_BRANCHES ?? 0);
 const minFunctions = Number(process.env.MIN_FUNCTIONS ?? 0);
+// The nudge's store carries schema-driven branches its callers never take (defensive shapes in the row mappers);
+// the ticker's are covered to the hilt. Lines stay at the global minimum for both.
 
 const EXPECTED = [
 	"ticker/contract.ts",
@@ -13,6 +15,12 @@ const EXPECTED = [
 	"ticker/store.ts",
 	"ticker/time.ts",
 	"ticker/wait-step.ts",
+	"nudge/contract.ts",
+	"nudge/messages.ts",
+	"nudge/plugin.ts",
+	"nudge/scheduler.ts",
+	"nudge/server.ts",
+	"nudge/store.ts",
 ];
 
 const pct = (hit, found) => (found === 0 ? 100 : (hit / found) * 100);
