@@ -1,5 +1,8 @@
 # pi-ticker
 
+[![CI](https://github.com/adrianhoehne/pi-ticker/actions/workflows/ci.yml/badge.svg)](https://github.com/adrianhoehne/pi-ticker/actions/workflows/ci.yml)
+[![coverage](https://codecov.io/gh/adrianhoehne/pi-ticker/branch/main/graph/badge.svg)](https://codecov.io/gh/adrianhoehne/pi-ticker)
+
 Schedule a prompt and wake up your agent to fulfill an action — two plugins, two ways to get there.
 
 ## Why

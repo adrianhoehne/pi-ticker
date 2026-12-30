@@ -54,5 +54,12 @@ jobs:
           name: coverage
           path: coverage/
 
+      - name: Coverage to Codecov
+        if: always()
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage/lcov.info
+          fail_ci_if_error: false
+
       - name: Page tests (Chromium)
         run: npm run test:page
