@@ -1,7 +1,6 @@
 # pi-ticker
 
 [![CI](https://github.com/adrianhoehne/pi-ticker/actions/workflows/ci.yml/badge.svg)](https://github.com/adrianhoehne/pi-ticker/actions/workflows/ci.yml)
-![coverage](https://img.shields.io/badge/coverage-100%25%20lines-brightgreen)
 
 Schedule a prompt and wake up your agent to fulfill an action — two plugins, two ways to get there.
 
