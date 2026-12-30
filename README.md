@@ -1,6 +1,6 @@
 # pi-ticker
 
-Schedule a prompt and wake up your agent to fulfill an action.
+Schedule a prompt and wake up your agent to fulfill an action — two plugins, two ways to get there.
 
 ## Why
 
@@ -11,9 +11,13 @@ like an alarm that reminds agents to do something.
 
 ## What it does and how it works
 
-A [Pi Roam](https://pi.dev) plugin that gives a session's agent scheduled prompts. A ticker belongs to a
-session: the agent parks on a tool call until the ticker's next run, does the prompt in its own session,
-and parks again.
+Two ways to put a scheduled prompt in front of an agent. This repository carries both plugins.
+
+### The ticker plugin
+
+A [Pi Roam](https://pi.dev) plugin that gives a session's agent scheduled prompts by **parking** it: a
+ticker belongs to a session; the agent parks on a tool call until the ticker's next run, does the prompt
+in its own session, and parks again.
 
 - A ticker is a thing of the kind `ticker.tick`: a prompt, either an interval or a one-shot time, and an
   on/off switch. It lives in a session (tools make them only there; a ticker made higher up is inherited
@@ -26,25 +30,29 @@ and parks again.
   that is on.
 - **A limit, honestly:** while a ticker is on, the session is busy until its next run — Pi Roam places new
   chat messages only at generation boundaries, and a parked wait ends none. Typed messages wait in the queue
-  (or need a Stop, which withdraws them). That is Durable's behaviour, not a bug; use `nudge` below when the
+  (or need a Stop, which withdraws them). That is Durable's behaviour, not a bug; use the nudge when the
   chat must stay free.
 
-## The second plugin: nudge
+### The nudge plugin
 
-This repository carries a second plugin, **nudge** (`nudge.nudge`), for schedules that must *not* block a chat:
-the server's scheduler places each due prompt into the target session through the sessions plugin's
-`SessionControl` — the same door a webhook's news or canvas's sends use. Nothing parks: the session's agent is
-not held, a busy one gets the message queued (`followUp`), an idle one starts working on it.
+**Nudge** (`nudge.nudge`) places each due prompt into the target session through the sessions plugin's
+`SessionControl` — the same door a webhook's news or canvas's sends use. Nothing parks: the session's agent
+is not held, a busy one gets the message queued (`followUp`), an idle one starts working on it.
 
-- A nudge is a thing (`nudge.nudge`) with a prompt, either an interval or a one-shot time, and an on/off switch,
-  made like a ticker: **+ New → Nudge**, or from an agent with `nudge__nudge__make`. The target is the session
-  it lives in, or any session by its id.
-- A failed send (a target that is no session, a session whose work ended) is recorded on the nudge's row
-  (`Last status: failed`, `Last error`); its slot is spent either way — the schedule moves on, never loops on
-  a refusal.
+- A nudge is a thing with a prompt, either an interval or a one-shot time, and an on/off switch, made like
+  a ticker: **+ New → Nudge**, or from an agent with `nudge__nudge__make`. The target is the session it
+  lives in, or any session by its id.
 - Agent tools (code mode, namespace `nudge__nudge`): `make`, `show`, `update`, `set_enabled` — the ticker's
   verbs minus `wait`: a nudge never parks, so there is nothing to wait for; it arrives as a message.
-- Development and tests: see [nudge/README.md](nudge/README.md). The e2e tests need Node 26.15.1+.
+- A failed send (a target that is no session) is recorded on the nudge's row (`Last status: failed`,
+  `Last error`); its slot is spent either way — the schedule moves on, never loops on a refusal.
+
+### When to use which
+
+**Nudge** when the chat must stay free, or the prompt belongs to another session — a nudge arrives whenever
+the target can take it, but an idle-free chat may delay it. **Ticker** when the prompt must happen exactly
+on its slot inside this session's own run loop and blocking its chat until then is fine — the price of that
+guarantee is a busy session in between.
 
 ## Requirements
 
@@ -61,7 +69,7 @@ pi-roam apply                                            # or Apply on the Plugi
 `pi-roam plugin install` also takes `npm:<package>` and a local folder. No restart is needed, only an
 apply. `pi-roam plugin list` should then show `ticker  on  <folder>  0.2.2`.
 
-## Use
+## Use — the ticker
 
 - **From the agent.** "Create a ticker that checks X every 30 minutes, then wait for it." The agent calls
   `ticker__tick__make` and `ticker__tick__wait`. Once parked, the next wake happens on its own.
@@ -78,6 +86,20 @@ How to write a prompt that the agent actually follows, run after run, is in
 [ticker/docs/writing-ticker-prompts.md](ticker/docs/writing-ticker-prompts.md) (agents read it as
 `ticker:writing-ticker-prompts` with the docs tools).
 
+## Use — the nudge
+
+- **From the agent.** "Remind this session every 30 minutes to check X." The agent calls
+  `nudge__nudge__make`; nothing waits — the prompt arrives as a message when due, whether or not you are
+  working. To reach *another* session, name its id (`session`).
+- **By hand.** In any place, **+ New → Nudge**. The form asks for the prompt, either an interval in minutes
+  or a one-shot time, and optionally the target session's id (empty: the session the nudge lives in).
+- **The pane** shows on/off, the target session, next run, last run, last status (`sent` / `failed`), the
+  last error and the run count. With Write it offers the switch, the prompt, the interval or the one-shot
+  time, and Save.
+- **Stop:** the switch in the pane, or `nudge__nudge__set_enabled`. Turning a nudge back on restarts its
+  schedule: an interval from now, a one-shot at its time (refused once that time has passed).
+- **Delete:** the usual thing management, like the ticker's.
+
 ## Agent tools
 
 Behind code mode, in the namespace `ticker__tick`:
@@ -90,8 +112,16 @@ Behind code mode, in the namespace `ticker__tick`:
 | `set_enabled` | Switches the ticker on or off. |
 | `wait` | Parks until the ticker's next run, claims that slot once, answers `{ due, tick, row }`. `due: true`: do the prompt now, then call `wait` again. `due: false`: the ticker is off, or another call took the slot. Main conversation only. |
 
-The verbs are the declared names; in a script the installed tool names are `ticker__tick__make`,
-`ticker__tick__show`, `ticker__tick__update`, `ticker__tick__set_enabled` and `ticker__tick__wait`.
+And behind code mode, in the namespace `nudge__nudge`:
+
+| Verb | What it does |
+|---|---|
+| `make` | Makes a nudge in this session: `name`, `prompt`, `everyMs` or `at`, `enabled`, optionally `session` (the target, any session by id). Answers `{ nudge }`. |
+| `show` | Reads a nudge's row: prompt, target, schedule, enabled, last run, last status, last error, run count. |
+| `update` | Changes the prompt or the schedule; names only what changes. |
+| `set_enabled` | Switches the nudge on or off. |
+
+No `wait`: a nudge never parks — it arrives as a message when due.
 
 ## Limits
 
@@ -153,7 +183,7 @@ fails when one of the seven expected files is missing from `lcov.info`.
 
 ## Status
 
-Version 0.2.2, experimental. The spec is in [docs/01-ticker-plugin.md](docs/01-ticker-plugin.md).
+Version 0.2.2, experimental.
 
 ## License
 

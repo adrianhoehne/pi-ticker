@@ -64,8 +64,9 @@ function make(here: SessionObjects["here"]) {
 	return defineTool({
 		name: "make",
 		description:
-			`Makes a nudge in this session: \`prompt\` is placed into the chat every \`everyMs\` milliseconds ` +
+			`Makes a nudge in this session: \`prompt\` is placed into the target chat every \`everyMs\` milliseconds ` +
 			`(60000 to 2592000000) or once at \`at\` (epoch ms, in the future), by the server — nothing parks. ` +
+			`\`session\` names the target (any session by id; left out: this session). ` +
 			`Answers \`{ nudge }\`. ${MAKER_NOTE}`,
 		parameters: obj({
 			name: str({ min: 1, max: 200 }),
@@ -73,9 +74,10 @@ function make(here: SessionObjects["here"]) {
 			everyMs: opt(Every),
 			at: opt(EpochMs),
 			enabled: opt(bool()),
+			session: opt(str({ min: 1, max: 200 })),
 		}),
 		structuredOutputSchema: obj({ nudge: NudgeId }),
-		execute: async ({ name, everyMs, at, enabled, prompt }, _api, context) =>
+		execute: async ({ name, everyMs, at, enabled, prompt, session }, _api, context) =>
 			answered({
 				nudge: await chord(
 					(ctx) =>
@@ -87,6 +89,7 @@ function make(here: SessionObjects["here"]) {
 								name,
 								input: {
 									prompt,
+									...(session === undefined ? {} : { session }),
 									...(everyMs === undefined ? {} : { everyMs }),
 									...(at === undefined ? {} : { at }),
 									...(enabled === undefined ? {} : { enabled }),
