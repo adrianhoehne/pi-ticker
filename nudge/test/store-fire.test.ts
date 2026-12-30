@@ -19,8 +19,6 @@ beforeEach(async () => {
 });
 afterEach(() => k.close());
 
-type Store = Awaited<ReturnType<Parameters<Parameters<typeof k.host.root>[0]>[0] extends never ? never : never>>;
-
 it("fire claims a due one-shot once; markFailed guards its slot and state", async () => {
 	const at = (epochNow() + 800) as EpochMs;
 	const thing = (await k.thingIn(k.pi, "N", { prompt: "x", session: "s", at })) as NudgeId;

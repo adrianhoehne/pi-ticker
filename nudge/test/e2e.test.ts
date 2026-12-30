@@ -31,7 +31,7 @@ let h: TestHarness;
 beforeEach(async () => {
 	copy = await mkdtemp(join(tmpdir(), "nudge-e2e-"));
 	await cp(ROOT.replace(/\/+$/, ""), join(copy, "nudge"), { recursive: true });
-	t = await testServer({ plugins: [join(copy, "nudge") + "/", TEST_MODEL_PROVIDER] }, context);
+	t = await testServer({ plugins: [`${join(copy, "nudge")}/`, TEST_MODEL_PROVIDER] }, context);
 	h = await testHarness(t, { plugins: [join(copy, "nudge")] }, context);
 });
 afterEach(async () => {
